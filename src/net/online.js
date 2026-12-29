@@ -311,6 +311,9 @@ export class LivePvpSession {
       .on('broadcast', { event: 'next_round' }, ({ payload }) => {
         this.handlers.onNextRound?.(payload);
       })
+      .on('broadcast', { event: 'taunt' }, ({ payload }) => {
+        this.handlers.onPeerTaunt?.(payload);
+      })
       .subscribe(async (status) => {
         if (status === 'SUBSCRIBED') {
           this.connected = true;
@@ -339,6 +342,11 @@ export class LivePvpSession {
   broadcastNextRound(round) {
     if (!this.channel) return;
     this.channel.send({ type: 'broadcast', event: 'next_round', payload: { round } });
+  }
+
+  sendTaunt(emoji) {
+    if (!this.channel) return;
+    this.channel.send({ type: 'broadcast', event: 'taunt', payload: { emoji } });
   }
 
   disconnect() {

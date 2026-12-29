@@ -809,7 +809,7 @@ h1.hero-title.long {
   color: var(--ink);
 }
 
-/* Countdown & Finish Banner Overlays */
+/* Countdown & Launch Tier Overlays (mobile-safe responsive sizing!) */
 .countdown {
   position: absolute;
   inset: 0;
@@ -818,15 +818,121 @@ h1.hero-title.long {
   justify-content: center;
   z-index: 25;
   pointer-events: none;
+  padding: 0 18px;
+  text-align: center;
+  line-height: 1.06;
   font-family: var(--head);
   font-style: italic;
   font-weight: 800;
-  font-size: 120px;
+  font-size: clamp(40px, 12vw, 112px);
   text-transform: uppercase;
   color: var(--yellow);
   text-shadow: 0 8px 32px rgba(10, 13, 22, 0.95);
   animation: popIn 0.22s ease-out;
 }
+
+.countdown.tier-good {
+  font-size: clamp(26px, 8vw, 60px);
+  color: #f8fafc;
+  text-shadow: 0 6px 24px rgba(10, 13, 22, 0.95);
+}
+
+.countdown.tier-great {
+  font-size: clamp(26px, 8.2vw, 66px);
+  color: #38bdf8;
+  text-shadow: 0 0 26px rgba(56, 189, 248, 0.85), 0 8px 28px rgba(10, 13, 22, 0.96);
+}
+
+.countdown.tier-perfect {
+  font-size: clamp(28px, 8.6vw, 72px);
+  color: #ffd21a;
+  text-shadow: 0 0 32px rgba(255, 210, 26, 0.95), 0 0 64px rgba(255, 74, 61, 0.65), 0 8px 30px rgba(10, 13, 22, 0.98);
+}
+
+/* 3D-Projected Floating Emoji Taunt Bubbles & Quick Roast Bar */
+.taunt-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 21;
+}
+
+.taunt-bubble {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform: translate(-50%, -100%);
+  background: rgba(15, 21, 35, 0.94);
+  border: 2px solid var(--yellow);
+  border-radius: 14px;
+  padding: 4px 10px;
+  font-size: 24px;
+  line-height: 1.1;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65);
+  transition: opacity 0.25s ease;
+  will-change: transform, opacity;
+}
+
+.taunt-bubble.opp {
+  border-color: var(--red);
+}
+
+.taunt-bubble::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -7px;
+  transform: translateX(-50%);
+  border-left: 6px solid transparent;
+  border-right: 6px solid transparent;
+  border-top: 7px solid var(--yellow);
+}
+
+.taunt-bubble.opp::after {
+  border-top-color: var(--red);
+}
+
+.taunt-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: rgba(15, 21, 35, 0.88);
+  border: 1px solid var(--edge);
+  border-radius: 999px;
+  padding: 4px 8px;
+  pointer-events: auto;
+}
+
+.taunt-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 1px solid transparent;
+  background: transparent;
+  font-size: 17px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.12s ease, background 0.12s ease;
+}
+
+.taunt-btn:hover, .taunt-btn:active {
+  transform: scale(1.2);
+  background: rgba(255, 210, 26, 0.18);
+  border-color: rgba(255, 210, 26, 0.5);
+}
+
+.owner-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 5px;
+  vertical-align: middle;
+}
+
+.drawer-handle { display: none; }
 
 .finish-banner {
   position: absolute;
@@ -1543,7 +1649,7 @@ h1.hero-title.long {
   display: none;
 }
 
-@media (max-width: 800px) {
+@media (max-width: 860px) {
   :root {
     --pad: 16px;
     --top: 56px;
@@ -1551,9 +1657,12 @@ h1.hero-title.long {
   }
 
   #shell {
-    grid-template-columns: 1fr;
-    grid-template-rows: 46dvh 1fr;
+    display: block;
     height: calc(100dvh - var(--dock));
+  }
+  #stage {
+    height: 100%;
+    min-height: 100%;
   }
 
   #nav { display: none; }
@@ -1588,19 +1697,63 @@ h1.hero-title.long {
   .can .meter { display: none; }
   .spec-strip, .advisory, #bottom-left { display: none; }
 
-  #viewtools { right: 10px; bottom: 10px; gap: 6px; }
+  #viewtools { right: 10px; bottom: calc(44dvh + 10px); gap: 6px; transition: bottom 0.22s ease; }
+  body[data-drawer="min"] #viewtools { bottom: 60px; }
+  body[data-drawer="open"] #viewtools { opacity: 0; pointer-events: none; }
   .outline-btn { width: 38px; height: 38px; padding: 0; justify-content: center; }
   .outline-btn span { display: none; }
   .cam-group button { width: 34px; height: 34px; }
 
+  /* Mobile Bottom Swipe Drawer + Non-Sticky Action HUD & Footer Credit! */
   #panel {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: var(--dock);
+    height: 44dvh;
     padding-top: 0;
-    height: auto;
+    z-index: 22;
     border-left: 0;
-    border-top: 1px solid var(--line);
+    border-top: 1px solid var(--edge);
+    border-radius: 16px 16px 0 0;
+    box-shadow: 0 -14px 36px rgba(0, 0, 0, 0.72);
+    display: block;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    transition: height 0.24s cubic-bezier(0.22, 1, 0.36, 1);
   }
+  #panel[data-drawer="open"] { height: 78dvh; }
+  #panel[data-drawer="peek"] { height: 44dvh; }
+  #panel[data-drawer="min"] { height: 48px; overflow: hidden; }
+  #panel.dragging { transition: none; }
 
-  .cta { min-height: 56px; font-size: 23px; }
+  .drawer-handle {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    height: 30px;
+    position: sticky;
+    top: 0;
+    z-index: 8;
+    background: var(--deck);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+  }
+  .drawer-pill {
+    width: 42px;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--edge);
+  }
+  .panel-head { padding: 8px 16px 6px; }
+  .panel-scroll { overflow: visible; flex: none; }
+  .panel-foot { position: static; padding: 12px 16px; }
+  .credit-bar { position: static; padding: 10px 16px 16px; }
+
+  .cta { min-height: 52px; font-size: 21px; }
 
   .telemetry-cell { width: 128px; padding: 6px 8px; }
   .telemetry-cell .t-lbl { font-size: 9px; }
@@ -1618,6 +1771,7 @@ h1.hero-title.long {
     min-height: 100dvh;
   }
   body.battling #dock { display: none; }
+  body.battling #panel { display: none !important; }
   body.battling #heading { top: 10px; left: 10px; right: auto; }
   body.battling #battle-tools { top: 10px; right: 10px; gap: 4px; }
   body.battling #bottom-center { bottom: max(14px, env(safe-area-inset-bottom)); gap: 8px; }
@@ -1632,8 +1786,11 @@ h1.hero-title.long {
   .cam-desktop-only { display: none !important; }
   .cam-mobile-only { display: inline-flex !important; }
   .race-tool-btn { height: 34px; padding: 0 9px; font-size: 11px; }
-  .finish-banner { top: 18%; padding: 10px 26px; font-size: 32px; }
-  .countdown { font-size: 74px; }
+  .finish-banner { top: 18%; padding: 10px 26px; font-size: clamp(22px, 7.5vw, 32px); max-width: calc(100vw - 24px); text-align: center; }
+  .countdown { font-size: clamp(36px, 13vw, 68px); padding: 0 14px; }
+  .countdown.tier-good { font-size: clamp(24px, 8.2vw, 40px); }
+  .countdown.tier-great { font-size: clamp(24px, 8.4vw, 42px); }
+  .countdown.tier-perfect { font-size: clamp(25px, 8.8vw, 44px); }
   .ripcord-overlay { bottom: 78px; padding: 12px 14px; }
 
   .kit-grid { grid-template-columns: 1fr; }

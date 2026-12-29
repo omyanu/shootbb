@@ -489,6 +489,7 @@ export function buildStadiumGroup(stadiumId) {
   causticsDisc.rotation.x = -Math.PI / 2;
   causticsDisc.position.y = 0.012;
   group.add(causticsDisc);
+  group.userData.causticsDisc = causticsDisc;
 
   group.userData.updateCaustics = (elapsed) => {
     causticsMat.uniforms.uTime.value = elapsed;

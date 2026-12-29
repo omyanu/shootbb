@@ -4,7 +4,7 @@
 
 - Live App: https://omyanu.github.io/shootbb/
 - Source Repository: https://github.com/omyanu/shootbb
-- Creator: @yzg (https://www.instagram.com/yanuar_zg/)
+- Creator: Vibed code oleh yztheme studio @yanuar_zg (https://www.instagram.com/yanuar_zg/)
 - Support / Donate: https://www.nihbuatjajan.com/yzg
 - Disclaimer: A fan-made Bey Blade simulator game. Not affiliated with or endorsed by any brand. All trademarks belong to their respective owners.
 

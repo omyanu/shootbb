@@ -58,6 +58,7 @@ function defaultState() {
       sound: true,
       defaultCam: 'action',
       ripcordMode: true,
+      graphics: 'auto',
     },
     credits: 150,
     seasonPoints: 0,

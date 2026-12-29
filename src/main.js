@@ -75,12 +75,16 @@ function creditBarHtml() {
     <footer class="credit-bar" aria-label="Credits and disclaimer">
       <div class="credit-text">
         A fan-made Bey Blade simulator game. Not affiliated with or endorsed by any brand. All trademarks belong to their respective owners.
-        <a class="credit-link" href="https://www.instagram.com/yanuar_zg/" target="_blank" rel="noopener noreferrer">@yzg</a>
+        <a class="credit-link" href="https://www.instagram.com/yanuar_zg/" target="_blank" rel="noopener noreferrer">Vibed code oleh yztheme studio @yanuar_zg</a>
       </div>
-      <a class="donate-btn" href="https://www.nihbuatjajan.com/yzg" target="_blank" rel="noopener noreferrer" aria-label="${lbl} @yzg">
+      <a class="donate-btn" href="https://www.nihbuatjajan.com/yzg" target="_blank" rel="noopener noreferrer" aria-label="${lbl}">
         ${iconSvg('heart', 14)}<span>${lbl}</span>
       </a>
     </footer>`;
+}
+
+function drawerHandleHtml() {
+  return `<div class="drawer-handle" data-drawer-handle role="button" tabindex="0" aria-label="Swipe panel"><span class="drawer-pill"></span></div>`;
 }
 
 // ============================================================================
@@ -147,12 +151,106 @@ const dom = {
   modalBackdrop: document.getElementById('modal-backdrop'),
   modalBox: document.getElementById('modal-box'),
   countdown: document.getElementById('countdown-overlay'),
+  tauntLayer: document.getElementById('taunt-layer'),
   ripcord: document.getElementById('ripcord-overlay'),
   banner: document.getElementById('banner-overlay'),
   deltaTip: document.getElementById('delta-tip'),
 };
 
+const TAUNT_EMOJIS = ['🔥', '😎', '⚡', '💀', '👋', '😂'];
+const activeTaunts = [];
+
+function spawnTauntBubble(side, emoji) {
+  if (!dom.tauntLayer || !ui.battling) return;
+  const el = document.createElement('div');
+  el.className = `taunt-bubble ${side === 2 ? 'opp' : 'me'}`;
+  el.textContent = emoji;
+  dom.tauntLayer.appendChild(el);
+  const item = { el, side, createdAt: performance.now(), ttl: 2200 };
+  activeTaunts.push(item);
+  updateTauntBubbles(performance.now());
+}
+
+function updateTauntBubbles(now) {
+  for (let i = activeTaunts.length - 1; i >= 0; i--) {
+    const it = activeTaunts[i];
+    const age = now - it.createdAt;
+    if (age >= it.ttl || !ui.battling) {
+      it.el.remove();
+      activeTaunts.splice(i, 1);
+      continue;
+    }
+    const pt = scene.projectBeyToScreen(it.side);
+    if (pt) {
+      const floatY = (age / it.ttl) * 26;
+      it.el.style.display = '';
+      it.el.style.transform = `translate(${pt.x.toFixed(1)}px, ${(pt.y - floatY).toFixed(1)}px) translate(-50%, -100%)`;
+      it.el.style.opacity = age > it.ttl - 400 ? String(Math.max(0, (it.ttl - age) / 400)) : '1';
+    } else {
+      it.el.style.display = 'none';
+    }
+  }
+}
+
+function clearTauntBubbles() {
+  while (activeTaunts.length) activeTaunts.pop().el.remove();
+}
+
+let mobileDrawerState = 'peek'; // 'open' | 'peek' | 'min'
+function setMobileDrawer(next) {
+  mobileDrawerState = next;
+  dom.panel.dataset.drawer = next;
+  document.body.dataset.drawer = next;
+}
+
+function bindMobileDrawer() {
+  dom.panel.dataset.drawer = mobileDrawerState;
+  document.body.dataset.drawer = mobileDrawerState;
+  dom.panel.style.height = '';
+  const handle = dom.panel.querySelector('[data-drawer-handle]');
+  if (!handle) return;
+
+  let startY = 0;
+  let startH = 0;
+  let moved = false;
+  handle.onpointerdown = (e) => {
+    startY = e.clientY;
+    startH = dom.panel.getBoundingClientRect().height;
+    moved = false;
+    dom.panel.classList.add('dragging');
+    handle.setPointerCapture?.(e.pointerId);
+  };
+  handle.onpointermove = (e) => {
+    if (!dom.panel.classList.contains('dragging')) return;
+    const dy = e.clientY - startY;
+    if (Math.abs(dy) > 8) moved = true;
+    if (moved) {
+      const vh = window.innerHeight || 800;
+      const nextH = Math.max(48, Math.min(vh * 0.8, startH - dy));
+      dom.panel.style.height = `${nextH}px`;
+    }
+  };
+  handle.onpointerup = (e) => {
+    if (!dom.panel.classList.contains('dragging')) return;
+    dom.panel.classList.remove('dragging');
+    dom.panel.style.height = '';
+    const dy = e.clientY - startY;
+    if (!moved) {
+      setMobileDrawer(mobileDrawerState === 'open' ? 'peek' : mobileDrawerState === 'min' ? 'peek' : 'open');
+    } else if (dy < -36) {
+      setMobileDrawer(mobileDrawerState === 'min' ? 'peek' : 'open');
+    } else if (dy > 36) {
+      setMobileDrawer(mobileDrawerState === 'open' ? 'peek' : 'min');
+    }
+  };
+  handle.onpointercancel = () => {
+    dom.panel.classList.remove('dragging');
+    dom.panel.style.height = '';
+  };
+}
+
 const scene = new SceneManager(document.getElementById('view'));
+scene.setGraphicsQuality(state.settings.graphics || 'auto');
 window.addEventListener('resize', () => scene.resize());
 
 // Active Beyblade helper
@@ -435,6 +533,7 @@ function renderGarage() {
   }
 
   dom.panel.innerHTML = `
+    ${drawerHandleHtml()}
     <div class="panel-head">
       <h2>${t('nav_garage')}</h2>
       <div class="seg-toggle">
@@ -461,6 +560,7 @@ function renderGarage() {
   `;
 
   bindGaragePanelEvents();
+  bindMobileDrawer();
 }
 
 function renderLaunchTabHtml(build, lang) {
@@ -1086,6 +1186,7 @@ function renderBattleSetup() {
   }
 
   dom.panel.innerHTML = `
+    ${drawerHandleHtml()}
     <div class="panel-head"><h2>${t('nav_battle')}</h2></div>
     <div class="cat-tabs">
       ${bTabs.map(([id, lbl]) => `<button type="button" data-btab="${id}" class="${ui.battleTab === id ? 'on' : ''}">${lbl}</button>`).join('')}
@@ -1266,6 +1367,7 @@ function renderBattleSetup() {
     renderBattleSetup();
   });
   document.getElementById('btn-launch-battle').onclick = () => startMatchFromSetup();
+  bindMobileDrawer();
 }
 
 // ============================================================================
@@ -1401,6 +1503,13 @@ async function openLivePvpRoom(roomCode, isHost) {
       if (!ctx || !ctx.isLivePvp) return;
       ctx.round = payload.round;
       launchRound();
+    },
+    onPeerTaunt: (payload) => {
+      if (payload?.emoji && ui.battling) {
+        const oppSide = ui.matchContext?.isHost ? 2 : 1;
+        spawnTauntBubble(oppSide, payload.emoji);
+        sfx.playClick();
+      }
     },
     onError: (msg) => {
       ui.onlineStatus = msg;
@@ -1564,6 +1673,7 @@ function renderRanks() {
     : `<div class="panel-section" style="color:var(--soft)">Belum ada riwayat pertandingan.</div>`;
 
   dom.panel.innerHTML = `
+    ${drawerHandleHtml()}
     <div class="panel-head">
       <h2>${t('nav_ranks')}</h2>
       <button type="button" class="sub-btn" style="height:32px;padding:0 10px" id="btn-lb-refresh">${iconSvg('reset', 14)}<span>SYNC</span></button>
@@ -1611,6 +1721,7 @@ function renderRanks() {
   `;
   const refBtn = document.getElementById('btn-lb-refresh');
   if (refBtn) refBtn.onclick = () => refreshOnlineLeaderboard();
+  bindMobileDrawer();
 }
 
 // ============================================================================
@@ -1768,20 +1879,23 @@ function launchRound() {
   document.body.classList.add('battling');
   closeModal();
 
+  clearTauntBubbles();
   scene.enterBattleMode(
     ctx.stadiumId,
     ctx.isLivePvp ? ctx.hostBuild : ctx.playerBuild,
     ctx.isLivePvp ? (ctx.isHost ? state.profile.number : ctx.rival.number) : state.profile.number,
     ctx.isLivePvp ? ctx.guestBuild : ctx.activeRivalBuild,
-    ctx.isLivePvp ? (ctx.isHost ? ctx.rival.number : state.profile.number) : (ctx.rival ? ctx.rival.number : null)
+    ctx.isLivePvp ? (ctx.isHost ? ctx.rival.number : state.profile.number) : (ctx.rival ? ctx.rival.number : null),
+    ctx.isLocal2P ? 0x38bdf8 : 0xff4a3d
   );
   scene.setBattleCamera(state.settings.defaultCam || 'action');
   scene.resize();
 
-  const beginSimulatedRun = (launchBonus = 1.0, launchLabel = '', rivalBonus = 1.0) => {
+  const beginSimulatedRun = (launchBonus = 1.0, launchLabel = '', rivalBonus = 1.0, launchTier = 'good') => {
     if (!ui.battling) return;
     const seed = ((Date.now() & 0xfffffff) ^ (ctx.round * 7919)) >>> 0;
     ctx.lastLaunchLabel = launchLabel;
+    ctx.lastLaunchTier = launchTier;
     ui.simResult = simulateBattle({
       playerBuild: ctx.playerBuild,
       rivalBuild: ctx.activeRivalBuild,
@@ -1795,6 +1909,7 @@ function launchRound() {
 
     if (ui.simResult.frames.length) {
       scene.applyBattleFrame(ui.simResult.frames[0], ctx.stadiumId);
+      scene.emitLaunchBurst(1, launchTier);
     }
     ui.playbackTime = 0;
     ui.lastEventIdx = 0;
@@ -1842,16 +1957,15 @@ function launchRound() {
       }, 360);
     });
   } else if (state.settings.ripcordMode) {
-    runRipcordTiming((bonus, label) => {
+    runRipcordTiming((bonus, label, tier = 'good') => {
+      dom.countdown.className = `countdown tier-${tier}`;
       dom.countdown.textContent = label || 'GO SHOOT!';
-      dom.countdown.style.fontSize = '64px';
-      dom.countdown.classList.remove('hidden');
-      sfx.playCountdown(0);
+      dom.countdown.style.fontSize = '';
+      sfx.playLaunchTier(tier);
       setTimeout(() => {
-        dom.countdown.classList.add('hidden');
-        dom.countdown.style.fontSize = '';
-        beginSimulatedRun(bonus, label);
-      }, 380);
+        dom.countdown.className = 'countdown hidden';
+        beginSimulatedRun(bonus, label, 1.0, tier);
+      }, tier === 'perfect' ? 520 : tier === 'great' ? 440 : 360);
     });
   } else {
     // Classic 3, 2, 1, GO SHOOT! Quick Launch
@@ -2017,9 +2131,9 @@ function runRipcordTiming(onLaunch) {
       return;
     }
     const dist = Math.abs(pos - 0.5);
-    if (dist <= 0.085) onLaunch(1.08, t('perfect_shoot'));
-    else if (dist <= 0.21) onLaunch(1.04, t('great_shoot'));
-    else onLaunch(0.98, t('good_shoot'));
+    if (dist <= 0.085) onLaunch(1.08, t('perfect_shoot'), 'perfect');
+    else if (dist <= 0.21) onLaunch(1.04, t('great_shoot'), 'great');
+    else onLaunch(0.98, t('good_shoot'), 'good');
   };
 
   const onKey = (e) => {
@@ -2097,7 +2211,7 @@ function renderBattleHud() {
       <div class="burst-rows">
         <div class="burst-row">
           <div class="burst-row-head">
-            <span>#${state.profile.number} ${ctx.isDeck3v3 ? buildAutoName(ctx.playerBuild) : state.profile.name}</span>
+            <span><i class="owner-dot" style="background:#ffd21a"></i>#${state.profile.number} ${ctx.isDeck3v3 ? buildAutoName(ctx.playerBuild) : state.profile.name}</span>
             <span id="hud-p1-lock" class="tabular">LOCK 100%</span>
           </div>
           <div class="burst-bar"><i id="hud-p1-bar" style="width:100%"></i></div>
@@ -2105,7 +2219,7 @@ function renderBattleHud() {
         ${ctx.rival ? `
           <div class="burst-row">
             <div class="burst-row-head">
-              <span style="color:var(--soft)">#${ctx.rival.number} ${ctx.isDeck3v3 && ctx.activeRivalBuild ? buildAutoName(ctx.activeRivalBuild) : ctx.rival.name}</span>
+              <span style="color:var(--soft)"><i class="owner-dot" style="background:${ctx.isLocal2P ? '#38bdf8' : '#ff4a3d'}"></i>#${ctx.rival.number} ${ctx.isDeck3v3 && ctx.activeRivalBuild ? buildAutoName(ctx.activeRivalBuild) : ctx.rival.name}</span>
               <span id="hud-p2-lock" class="tabular">LOCK 100%</span>
             </div>
             <div class="burst-bar"><i id="hud-p2-bar" style="width:100%"></i></div>
@@ -2146,8 +2260,12 @@ function renderBattleHud() {
   };
   document.getElementById('bt-exit').onclick = () => exitBattle();
 
-  // Bottom-Center Telemetry & Replay Controls
+  // Bottom-Center Taunt Bar, Telemetry & Replay Controls
   dom.bottomCenter.innerHTML = `
+    ${ctx.rival && !ui.replayMode ? `
+      <div class="taunt-bar" aria-label="Send battle emoji">
+        ${TAUNT_EMOJIS.map((em) => `<button type="button" class="taunt-btn" data-taunt="${em}" aria-label="Send ${em}">${em}</button>`).join('')}
+      </div>` : ''}
     <div class="telemetry-bar">
       <div class="telemetry-cell">
         <div class="t-lbl">YOUR RPM</div>
@@ -2168,6 +2286,22 @@ function renderBattleHud() {
     </div>
   `;
 
+  dom.bottomCenter.querySelectorAll('[data-taunt]').forEach((btn) => {
+    btn.onclick = () => {
+      const em = btn.dataset.taunt;
+      sfx.playClick();
+      const mySide = ctx.isLivePvp && !ctx.isHost ? 2 : 1;
+      spawnTauntBubble(mySide, em);
+      if (ctx.isLivePvp) {
+        ui.pvpSession?.sendTaunt(em);
+      } else if (ctx.rival && Math.random() < 0.65) {
+        // AI playful reaction back!
+        const replies = ['😈', '😤', '⚡', '👏', '🔥', '😎'];
+        setTimeout(() => spawnTauntBubble(2, replies[Math.floor(Math.random() * replies.length)]), 550);
+      }
+    };
+  });
+
   if (ui.replayMode) {
     document.getElementById('rep-play').onclick = () => {
       ui.playbackPaused = !ui.playbackPaused;
@@ -2178,6 +2312,7 @@ function renderBattleHud() {
       ui.playbackTime = Number(scrub.value);
       ui.lastEventIdx = 999999; // silence burst/hit spam when scrubbing manually
       applyPlaybackFrameAt(ui.playbackTime);
+      updateTauntBubbles(now);
     };
     dom.bottomCenter.querySelectorAll('[data-rspd]').forEach((b) => {
       b.onclick = () => {
@@ -2284,9 +2419,26 @@ function startPlaybackLoop() {
       }
 
       applyPlaybackFrameAt(ui.playbackTime);
+      updateTauntBubbles(now);
 
       if (ui.playbackTime >= sim.totalReplayDuration) {
-        if (ui.replayMode) {
+        dom.bottomCenter.querySelectorAll('[data-taunt]').forEach((btn) => {
+    btn.onclick = () => {
+      const em = btn.dataset.taunt;
+      sfx.playClick();
+      const mySide = ctx.isLivePvp && !ctx.isHost ? 2 : 1;
+      spawnTauntBubble(mySide, em);
+      if (ctx.isLivePvp) {
+        ui.pvpSession?.sendTaunt(em);
+      } else if (ctx.rival && Math.random() < 0.65) {
+        // AI playful reaction back!
+        const replies = ['😈', '😤', '⚡', '👏', '🔥', '😎'];
+        setTimeout(() => spawnTauntBubble(2, replies[Math.floor(Math.random() * replies.length)]), 550);
+      }
+    };
+  });
+
+  if (ui.replayMode) {
           ui.playbackTime = 0;
           ui.lastEventIdx = 0;
           bannerShown = false;
@@ -2664,6 +2816,7 @@ function recordReplayVideo() {
 
 function exitBattle() {
   stopPlaybackLoop();
+  clearTauntBubbles();
   ui.battling = false;
   ui.replayMode = false;
   dom.countdown.classList.add('hidden');
@@ -3248,6 +3401,14 @@ function openSettingsModal() {
         <button type="button" data-ssfx="0" class="${!state.settings.sound ? 'on' : ''}">OFF</button>
       </div>
     </div>
+    <div class="advisor-row">
+      <span>${idLang ? 'Kualitas Grafis' : 'Graphics Quality'} <small style="color:var(--soft)">(${scene.resolvedQuality.toUpperCase()})</small></span>
+      <div class="seg-toggle">
+        ${[['auto', 'AUTO'], ['low', idLang ? 'RENDAH' : 'LOW'], ['medium', idLang ? 'SEDANG' : 'MED'], ['high', idLang ? 'TINGGI' : 'HIGH']].map(([val, lbl]) => `
+          <button type="button" data-sgfx="${val}" class="${(state.settings.graphics || 'auto') === val ? 'on' : ''}">${lbl}</button>
+        `).join('')}
+      </div>
+    </div>
     <div class="info-card">
       <strong>${t('how_to_play')}</strong>
       <p>${idLang
@@ -3255,7 +3416,7 @@ function openSettingsModal() {
         : '1) Assemble Blade, Ratchet, Bit, Launcher & Launch Tilt in Garage. 2) Watch Ratchet height (60 vs 80): shorter builds uppercut taller opponents for Burst Finishes. 3) Flat/Rush/GF bits trigger explosive Xtreme Dashes on the geared rail; Ball/Orb dominate spin endurance. 4) Official scoring: Spin +1, Over +2, Burst +2, Xtreme +3 (First to 4).'}</p>
     </div>
     <div class="info-card" style="display:flex;flex-direction:column;gap:8px">
-      <p style="margin:0;font-size:12px;line-height:1.45">A fan-made Bey Blade simulator game. Not affiliated with or endorsed by any brand. All trademarks belong to their respective owners. <a class="credit-link" href="https://www.instagram.com/yanuar_zg/" target="_blank" rel="noopener noreferrer">@yzg</a></p>
+      <p style="margin:0;font-size:12px;line-height:1.45">A fan-made Bey Blade simulator game. Not affiliated with or endorsed by any brand. All trademarks belong to their respective owners. <a class="credit-link" href="https://www.instagram.com/yanuar_zg/" target="_blank" rel="noopener noreferrer">Vibed code oleh yztheme studio @yanuar_zg</a></p>
       <a class="donate-btn" style="align-self:flex-start;height:34px;padding:0 14px" href="https://www.nihbuatjajan.com/yzg" target="_blank" rel="noopener noreferrer">${iconSvg('heart', 15)}<span>${idLang ? 'Donasi via NihBuatJajan' : 'Donate via NihBuatJajan'}</span></a>
     </div>
     <button type="button" class="sub-btn" style="color:var(--red);border-color:#ff4a3d44" id="btn-reset-all">${t('reset_save')}</button>
@@ -3272,6 +3433,15 @@ function openSettingsModal() {
     b.onclick = () => {
       state.settings.sound = b.dataset.ssfx === '1';
       sfx.setEnabled(state.settings.sound);
+      saveState(state);
+      openSettingsModal();
+    };
+  });
+  dom.modalBox.querySelectorAll('[data-sgfx]').forEach((b) => {
+    b.onclick = () => {
+      sfx.playClick();
+      state.settings.graphics = b.dataset.sgfx;
+      scene.setGraphicsQuality(state.settings.graphics);
       saveState(state);
       openSettingsModal();
     };

@@ -64,18 +64,25 @@ export class SceneManager {
     this.keyLight.shadow.bias = -0.0005;
     this.scene.add(this.keyLight);
 
-    const rimWarm = new THREE.PointLight(0xffd21a, 2.4, 14);
-    rimWarm.position.set(-3.5, 2.4, -2.5);
-    this.scene.add(rimWarm);
+    this.rimWarm = new THREE.PointLight(0xffd21a, 2.4, 14);
+    this.rimWarm.position.set(-3.5, 2.4, -2.5);
+    this.scene.add(this.rimWarm);
 
-    const rimCool = new THREE.PointLight(0x38bdf8, 2.0, 14);
-    rimCool.position.set(3.5, 1.8, -3.2);
-    this.scene.add(rimCool);
+    this.rimCool = new THREE.PointLight(0x38bdf8, 2.0, 14);
+    this.rimCool.position.set(3.5, 1.8, -3.2);
+    this.scene.add(this.rimCool);
 
     // Front-left studio fill so camera-facing metallic blades pop cleanly against night bokeh
     const frontFill = new THREE.DirectionalLight(0xf8fafc, 1.55);
     frontFill.position.set(-2.6, 3.0, 4.8);
     this.scene.add(frontFill);
+
+    this.graphicsPreset = 'auto';
+    this.resolvedQuality = 'high';
+    this.maxSparksPerHit = 18;
+    this.p1Arrow = null;
+    this.p2Arrow = null;
+    this._projVec = new THREE.Vector3();
 
     // Mode containers
     this.mode = 'garage'; // 'garage' | 'battle'
@@ -194,8 +201,120 @@ export class SceneManager {
     return { line, geo, mat, pts: [], maxPts: count };
   }
 
+  _detectAutoQuality() {
+    const cores = navigator.hardwareConcurrency || 4;
+    const mem = navigator.deviceMemory || 4;
+    const isSmall = Math.min(window.innerWidth, window.innerHeight) <= 860;
+    let weakGpu = false;
+    try {
+      const gl = this.renderer.getContext();
+      const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+      const rName = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '') : '';
+      weakGpu = /mali-4|mali-t|adreno \(tm\) [2345]|powervr|swiftshader|llvmpipe|intel\(r\) hd graphics [2345]/i.test(rName);
+    } catch {}
+    if (weakGpu || (isSmall && (cores <= 4 || mem <= 3))) return 'low';
+    if (isSmall || cores <= 4 || mem <= 4) return 'medium';
+    return 'high';
+  }
+
+  setGraphicsQuality(preset = 'auto') {
+    this.graphicsPreset = preset;
+    const q = preset === 'auto' ? this._detectAutoQuality() : preset;
+    this.resolvedQuality = q;
+
+    const dpr = window.devicePixelRatio || 1;
+    if (q === 'low') {
+      this.renderer.setPixelRatio(Math.min(dpr, 0.85));
+      this.renderer.shadowMap.enabled = false;
+      this.keyLight.castShadow = false;
+      this.rimWarm.visible = false;
+      this.rimCool.visible = false;
+      this.scene.fog = null;
+      this.maxSparksPerHit = 7;
+    } else if (q === 'medium') {
+      this.renderer.setPixelRatio(Math.min(dpr, 1.25));
+      this.renderer.shadowMap.enabled = true;
+      this.keyLight.castShadow = true;
+      this.keyLight.shadow.mapSize.set(512, 512);
+      if (this.keyLight.shadow.map) { this.keyLight.shadow.map.dispose(); this.keyLight.shadow.map = null; }
+      this.rimWarm.visible = true;
+      this.rimCool.visible = false;
+      this.scene.fog = new THREE.FogExp2(0x0a0d16, this.mode === 'garage' ? 0.032 : 0.016);
+      this.maxSparksPerHit = 14;
+    } else {
+      this.renderer.setPixelRatio(Math.min(dpr, 1.65));
+      this.renderer.shadowMap.enabled = true;
+      this.keyLight.castShadow = true;
+      this.keyLight.shadow.mapSize.set(1024, 1024);
+      if (this.keyLight.shadow.map) { this.keyLight.shadow.map.dispose(); this.keyLight.shadow.map = null; }
+      this.rimWarm.visible = true;
+      this.rimCool.visible = true;
+      this.scene.fog = new THREE.FogExp2(0x0a0d16, this.mode === 'garage' ? 0.032 : 0.016);
+      this.maxSparksPerHit = 22;
+    }
+
+    if (this.garageMirror) {
+      this.garageMirror.visible = this.mode === 'garage' && q !== 'low';
+    }
+    if (this.stadiumGroup?.userData?.causticsDisc) {
+      this.stadiumGroup.userData.causticsDisc.visible = q === 'high';
+    }
+    this.resize();
+    return q;
+  }
+
+  _createOwnerArrow(colorHex) {
+    const grp = new THREE.Group();
+    const mat = new THREE.MeshBasicMaterial({ color: colorHex, depthTest: false, transparent: true, opacity: 0.94 });
+    const outlineMat = new THREE.MeshBasicMaterial({ color: 0x0a0d16, depthTest: false, transparent: true, opacity: 0.88 });
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(0.10, 0.16, 4), mat);
+    cone.rotation.x = Math.PI;
+    cone.renderOrder = 20;
+    const stem = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.09, 0.055), mat);
+    stem.position.y = 0.11;
+    stem.renderOrder = 20;
+    const back = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.19, 4), outlineMat);
+    back.rotation.x = Math.PI;
+    back.position.y = 0.005;
+    back.renderOrder = 19;
+    grp.add(back, cone, stem);
+    grp.position.y = 0.56;
+    return grp;
+  }
+
+  emitLaunchBurst(side = 1, tier = 'good') {
+    const mesh = side === 1 ? this.p1Mesh : this.p2Mesh;
+    if (!mesh) return;
+    const { x, y, z } = mesh.position;
+    if (tier === 'perfect') {
+      this.emitShockwave(x, y + 0.08, z, 0xffd21a, 5.6);
+      this.emitShockwave(x, y + 0.12, z, 0xff4a3d, 3.8);
+      this.emitSparks(x, y + 0.16, z, 2.2, 0xffd21a);
+      this.shakeAmp = Math.min(0.18, this.shakeAmp + 0.12);
+    } else if (tier === 'great') {
+      this.emitShockwave(x, y + 0.08, z, 0x38bdf8, 3.8);
+      this.emitSparks(x, y + 0.14, z, 1.35, 0x38bdf8);
+    } else {
+      this.emitShockwave(x, y + 0.06, z, 0xe2e8f0, 2.2);
+    }
+  }
+
+  projectBeyToScreen(side = 1) {
+    const mesh = side === 1 ? this.p1Mesh : this.p2Mesh;
+    if (!mesh || !this.canvas) return null;
+    this._projVec.set(mesh.position.x, mesh.position.y + 0.68, mesh.position.z);
+    this._projVec.project(this.camera);
+    if (this._projVec.z > 1) return null;
+    const w = this.canvas.clientWidth || 1;
+    const h = this.canvas.clientHeight || 1;
+    return {
+      x: (this._projVec.x * 0.5 + 0.5) * w,
+      y: (-this._projVec.y * 0.5 + 0.5) * h,
+    };
+  }
+
   emitSparks(wx, wy, wz, intensity = 1.2, customColor = null) {
-    const count = Math.min(24, Math.round(10 + intensity * 8));
+    const count = Math.min(this.maxSparksPerHit || 18, Math.round(8 + intensity * 8));
     let spawned = 0;
     for (const s of this.sparks) {
       if (s.life <= 0) {
@@ -319,7 +438,7 @@ export class SceneManager {
     this.garageMirror = buildBeybladeMesh(build, playerNumber);
     this.garageMirror.scale.y = -1;
     this.garageMirror.position.y = -0.004;
-    this.garageMirror.visible = this.mode === 'garage';
+    this.garageMirror.visible = this.mode === 'garage' && this.resolvedQuality !== 'low';
     this.scene.add(this.garageMirror);
   }
 
@@ -328,13 +447,13 @@ export class SceneManager {
     this.showroomGroup.visible = true;
     if (this.stadiumGroup) this.stadiumGroup.visible = false;
     if (this.garageBey) this.garageBey.visible = true;
-    if (this.garageMirror) this.garageMirror.visible = true;
+    if (this.garageMirror) this.garageMirror.visible = this.resolvedQuality !== 'low';
     this._clearBattleBeys();
     this.clearTrails();
-    this.scene.fog.density = 0.032;
+    if (this.scene.fog) this.scene.fog.density = 0.032;
   }
 
-  enterBattleMode(stadiumId, playerBuild, playerNum, rivalBuild, rivalNum) {
+  enterBattleMode(stadiumId, playerBuild, playerNum, rivalBuild, rivalNum, p2ArrowColor = 0xff4a3d) {
     this.mode = 'battle';
     this.showroomGroup.visible = false;
     if (this.garageBey) this.garageBey.visible = false;
@@ -347,17 +466,24 @@ export class SceneManager {
       this.currentStadiumId = stadiumId;
     }
     this.stadiumGroup.visible = true;
-    this.scene.fog.density = 0.016;
+    if (this.stadiumGroup.userData?.causticsDisc) {
+      this.stadiumGroup.userData.causticsDisc.visible = this.resolvedQuality === 'high';
+    }
+    if (this.scene.fog) this.scene.fog.density = 0.016;
 
     this._clearBattleBeys();
     this.clearTrails();
 
     this.p1Mesh = buildBeybladeMesh(playerBuild, playerNum);
+    this.p1Arrow = this._createOwnerArrow(0xffd21a);
+    this.p1Mesh.add(this.p1Arrow);
     this.scene.add(this.p1Mesh);
     this.trails[0].mat.color.set(this.p1Mesh.userData.auraColor || '#ffd21a').multiplyScalar(1.6);
 
     if (rivalBuild) {
       this.p2Mesh = buildBeybladeMesh(rivalBuild, rivalNum || '07');
+      this.p2Arrow = this._createOwnerArrow(p2ArrowColor);
+      this.p2Mesh.add(this.p2Arrow);
       this.scene.add(this.p2Mesh);
       this.trails[1].mat.color.set(this.p2Mesh.userData.auraColor || '#38bdf8').multiplyScalar(1.6);
     }
@@ -378,10 +504,15 @@ export class SceneManager {
       this.currentStadiumId = stadiumId;
     }
     this.stadiumGroup.visible = true;
-    this.scene.fog.density = 0.015;
+    if (this.stadiumGroup.userData?.causticsDisc) {
+      this.stadiumGroup.userData.causticsDisc.visible = this.resolvedQuality === 'high';
+    }
+    if (this.scene.fog) this.scene.fog.density = 0.015;
   }
 
   _clearBattleBeys() {
+    this.p1Arrow = null;
+    this.p2Arrow = null;
     if (this.p1Mesh) {
       this.scene.remove(this.p1Mesh);
       this.p1Mesh.userData.dispose();
@@ -424,9 +555,13 @@ export class SceneManager {
       if (stData.burstTime >= 0) {
         mesh.rotation.set(0, 0, 0);
         mesh.userData.setBurstVisual(Math.max(0, frame.t - stData.burstTime), stData.burstAngle || 0, stData.spin || 0);
+        if (trailIdx === 0 && this.p1Arrow) this.p1Arrow.visible = false;
+        if (trailIdx === 1 && this.p2Arrow) this.p2Arrow.visible = false;
       } else {
         mesh.userData.setBurstVisual(-1);
         mesh.userData.setBurstStress?.(stData.burstPct || 0);
+        if (trailIdx === 0 && this.p1Arrow) this.p1Arrow.visible = true;
+        if (trailIdx === 1 && this.p2Arrow) this.p2Arrow.visible = true;
       }
 
       this.pushTrailPoint(trailIdx, wx, wy, wz, stData.onRail);
@@ -539,8 +674,17 @@ export class SceneManager {
       this.camera.position.set(cx, cy, cz);
       this.camera.lookAt(0, lookY, 0);
     } else {
-      if (this.stadiumGroup && this.stadiumGroup.userData.updateCaustics) {
+      if (this.stadiumGroup && this.stadiumGroup.userData.updateCaustics && this.resolvedQuality === 'high') {
         this.stadiumGroup.userData.updateCaustics(elapsed);
+      }
+      const bob = Math.sin(elapsed * 6.5) * 0.055;
+      if (this.p1Arrow && this.p1Arrow.visible) {
+        this.p1Arrow.position.y = 0.56 + bob;
+        this.p1Arrow.rotation.y = elapsed * 2.2;
+      }
+      if (this.p2Arrow && this.p2Arrow.visible) {
+        this.p2Arrow.position.y = 0.56 - bob;
+        this.p2Arrow.rotation.y = -elapsed * 2.2;
       }
       // Battle / Stadium Camera
       const target = new THREE.Vector3(0, 0.22, 0);

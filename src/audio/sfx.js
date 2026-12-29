@@ -86,20 +86,20 @@ class BeyAudio {
   }
 
   // Authentic accelerating plastic ripcord winder clicks ("zrrrrrr-TAK!")
-  playRipcord() {
+  playRipcord(pitchScale = 1.0) {
     const ctx = this.ensure();
     if (!ctx) return;
     const now = ctx.currentTime;
-    const dur = 0.26;
+    const dur = 0.26 / Math.max(0.85, Math.min(1.25, pitchScale));
     const len = Math.floor(ctx.sampleRate * dur);
     const buf = ctx.createBuffer(1, len, ctx.sampleRate);
     const data = buf.getChannelData(0);
 
-    // 44 accelerating toothed gear clicks + final launcher release snap
+    // Accelerating toothed gear clicks + final launcher release snap
     let phase = 0;
     for (let i = 0; i < len; i++) {
       const t = i / len;
-      const rate = 135 + t * t * 520; // clicks/sec accelerating as ripcord pulls fast!
+      const rate = (135 + t * t * 520) * pitchScale;
       phase += rate / ctx.sampleRate;
       const frac = phase % 1;
       const toothPulse = frac < 0.14 ? Math.sin((frac / 0.14) * Math.PI) : 0;
@@ -111,8 +111,8 @@ class BeyAudio {
     src.buffer = buf;
     const bp = ctx.createBiquadFilter();
     bp.type = 'bandpass';
-    bp.frequency.setValueAtTime(1750, now);
-    bp.frequency.exponentialRampToValueAtTime(3900, now + dur);
+    bp.frequency.setValueAtTime(1750 * pitchScale, now);
+    bp.frequency.exponentialRampToValueAtTime(3900 * pitchScale, now + dur);
     bp.Q.value = 2.6;
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.28, now);
@@ -120,8 +120,55 @@ class BeyAudio {
     src.connect(bp).connect(g).connect(ctx.destination);
     src.start(now);
 
-    // Crisp plastic launcher prong release snap at end of pull
-    this._plasticClack(now + dur * 0.88, 1650, 0.18);
+    this._plasticClack(now + dur * 0.88, 1650 * pitchScale, 0.18);
+  }
+
+  // Distinct tactile sound for GOOD / GREAT / PERFECT SHOOT launch tiers!
+  playLaunchTier(tier = 'good') {
+    const ctx = this.ensure();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    if (tier === 'perfect') {
+      this.playRipcord(1.30);
+      // Explosive low punch + bright 3-note stadium hype fanfare chord!
+      const sub = ctx.createOscillator();
+      const sg = ctx.createGain();
+      sub.type = 'sine';
+      sub.frequency.setValueAtTime(160, now + 0.04);
+      sub.frequency.exponentialRampToValueAtTime(48, now + 0.28);
+      sg.gain.setValueAtTime(0.26, now + 0.04);
+      sg.gain.exponentialRampToValueAtTime(0.001, now + 0.30);
+      sub.connect(sg).connect(ctx.destination);
+      sub.start(now + 0.04);
+      sub.stop(now + 0.32);
+
+      [587.33, 880, 1174.66].forEach((f, idx) => {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(f, now + 0.06 + idx * 0.045);
+        g.gain.setValueAtTime(0.11, now + 0.06 + idx * 0.045);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.34 + idx * 0.045);
+        osc.connect(g).connect(ctx.destination);
+        osc.start(now + 0.06 + idx * 0.045);
+        osc.stop(now + 0.36 + idx * 0.045);
+      });
+    } else if (tier === 'great') {
+      this.playRipcord(1.14);
+      [523.25, 783.99].forEach((f, idx) => {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(f, now + 0.06 + idx * 0.055);
+        g.gain.setValueAtTime(0.085, now + 0.06 + idx * 0.055);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.24 + idx * 0.055);
+        osc.connect(g).connect(ctx.destination);
+        osc.start(now + 0.06 + idx * 0.055);
+        osc.stop(now + 0.26 + idx * 0.055);
+      });
+    } else {
+      this.playRipcord(0.98);
+    }
   }
 
   // Hollow polycarbonate stadium landing thud + plastic tip tap
