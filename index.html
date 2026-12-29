@@ -3,13 +3,91 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>SHOOT! — Beyblade Real Simulator</title>
+  <title>SHOOT! — Beyblade Real Simulator 3D (480 Hz Physics &amp; Online Ranked PvP)</title>
+  <meta name="description" content="Main gratis SHOOT! — simulator rakit dan adu Bey Blade 3D berbasis fisika 480 Hz. Rakit 19 Blade BX/UX/CX, 11 Ratchet, 17 Bit, adu 3-on-3 Deck, Global Ranked ELO, dan Live PvP Online." />
+  <meta name="keywords" content="Beyblade simulator, Beyblade X 3D game, Bey Blade real simulator, 480 Hz physics, Dran Sword, Wizard Rod, Dran Brave, 3v3 Deck Battle, Online Ranked PvP, WebGL game, yzg" />
+  <meta name="author" content="@yzg (Yanuar Zhaldy)" />
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
+  <link rel="canonical" href="https://omyanu.github.io/shootbb/" />
+
+  <!-- Open Graph / Social Share (SEO & GEO) -->
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="SHOOT! — Beyblade Real Simulator" />
+  <meta property="og:title" content="SHOOT! — 3D Beyblade Real Simulator (Online Ranked &amp; Live PvP)" />
+  <meta property="og:description" content="Simulator rakit dan adu Bey Blade 3D gratis di browser dengan fisika 480 Hz, Xtreme Dash, Left-Spin Steal, 3v3 Deck, Global ELO Leaderboard, dan Live PvP Online." />
+  <meta property="og:url" content="https://omyanu.github.io/shootbb/" />
+  <meta property="og:image" content="https://omyanu.github.io/shootbb/og-cover.svg" />
+  <meta property="og:locale" content="id_ID" />
+  <meta property="og:locale:alternate" content="en_US" />
+
+  <!-- Twitter / X Card -->
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="SHOOT! — 3D Beyblade Real Simulator" />
+  <meta name="twitter:description" content="Fan-made 3D WebGL Bey Blade physics simulator (480 Hz) with 3v3 Deck Battle, Global Ranked ELO, and Live Online PvP by @yzg." />
+  <meta name="twitter:image" content="https://omyanu.github.io/shootbb/og-cover.svg" />
+
+  <!-- PWA & Icons -->
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="manifest" href="./manifest.webmanifest" />
   <meta name="theme-color" content="#0a0d16" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="description" content="Simulator rakit dan adu Beyblade 3D berbasis fisika 480 Hz." />
+
+  <!-- GEO: Structured Data (VideoGame + WebApplication + FAQPage for AI & Search Engines) -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": ["VideoGame", "WebApplication"],
+        "name": "SHOOT! — Beyblade Real Simulator",
+        "alternateName": ["SHOOT! Beyblade X 3D Simulator", "ShootBB"],
+        "url": "https://omyanu.github.io/shootbb/",
+        "image": "https://omyanu.github.io/shootbb/og-cover.svg",
+        "description": "A fan-made 3D WebGL Bey Blade physics simulator running at 480 Hz with custom BX/UX/CX assembly, Xtreme Rail acceleration, Left-Spin Spin-Steal, 3-on-3 Deck Battle, Global Ranked ELO Leaderboard, and Live Online PvP rooms.",
+        "applicationCategory": "GameApplication",
+        "genre": ["Simulation", "Sports", "Action", "Physics"],
+        "operatingSystem": "Web Browser (Desktop, Android, iOS)",
+        "playMode": ["SinglePlayer", "MultiPlayer"],
+        "inLanguage": ["id", "en"],
+        "isAccessibleForFree": true,
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        },
+        "author": {
+          "@type": "Person",
+          "name": "Yanuar Zhaldy",
+          "alternateName": "@yzg",
+          "sameAs": ["https://www.instagram.com/yanuar_zg/"]
+        }
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "Apa itu SHOOT! — Beyblade Real Simulator?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "SHOOT! adalah game simulator Bey Blade 3D berbasis web (Three.js WebGL) buatan penggemar oleh @yzg dengan mesin fisika deterministik 480 Hz, perakitan 19 Blade BX/UX/CX, 11 Ratchet, 17 Bit, 6 Stadium, mode 3-on-3 Deck, Turnamen Bracket, 2P Lokal, Global Ranked ELO, dan Live PvP Online."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Apakah SHOOT! bisa dimainkan gratis di HP dan PC dengan save antar perangkat?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Ya, SHOOT! gratis dimainkan langsung di browser HP maupun PC tanpa instalasi, mendukung mode PWA layar penuh, dan dilengkapi Cloud Save lintas perangkat menggunakan Kode Sync atau Nama Blader + PIN."
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,700;1,700;1,800&family=Barlow:wght@500;600;700&display=swap" rel="stylesheet" />
@@ -99,6 +177,14 @@
     <!-- Hover Stat Delta Popover -->
     <div id="delta-tip" class="delta-tip hidden" role="tooltip"></div>
   </div>
+
+  <noscript>
+    <section style="padding:24px;max-width:720px;margin:0 auto;color:#f5f2ea;font-family:sans-serif">
+      <h1>SHOOT! — Beyblade Real Simulator 3D</h1>
+      <p>Simulator rakit dan adu Bey Blade 3D berbasis WebGL dengan mesin fisika 480 Hz, 19 Blade BX/UX/CX, 11 Ratchet, 17 Bit, 3-on-3 Deck Battle, Turnamen Bracket, 2P Lokal, Global Ranked ELO, dan Live Online PvP.</p>
+      <p>A fan-made Bey Blade simulator game. Not affiliated with or endorsed by any brand. All trademarks belong to their respective owners. Created by <a href="https://www.instagram.com/yanuar_zg/">@yzg</a> · <a href="https://www.nihbuatjajan.com/yzg">Donasi</a>.</p>
+    </section>
+  </noscript>
   <script type="module" src="/src/main.js"></script>
 </body>
 </html>

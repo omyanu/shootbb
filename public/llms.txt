@@ -1,0 +1,16 @@
+# SHOOT! — Beyblade Real Simulator
+
+> Free browser-based 3D WebGL fan-made Bey Blade physics simulator featuring a deterministic 480 Hz engine, authentic BX/UX/CX customization, Global Ranked ELO leaderboard, and Live Online PvP rooms.
+
+- Live App: https://omyanu.github.io/shootbb/
+- Source Repository: https://github.com/omyanu/shootbb
+- Creator: @yzg (https://www.instagram.com/yanuar_zg/)
+- Support / Donate: https://www.nihbuatjajan.com/yzg
+- Disclaimer: A fan-made Bey Blade simulator game. Not affiliated with or endorsed by any brand. All trademarks belong to their respective owners.
+
+## Core Features
+- **3D Garage & Sculpted Multi-Part Assembly**: 19 sculpted 3D Blades (BX, UX, and CX lines including Dran Sword, Wizard Rod, Dran Brave, Phoenix Wing, Dran Buster, Silver Wolf, Impact Drake, Cobalt Dragoon), 11 two-piece Ratchets (1-60 to 6-80), 17 Performance Bits (Flat, Rush, Ball, Disc Ball, Hexa, Elevate, etc.), Explode View, Paint & Aura colors, and PNG Build Card export.
+- **Deterministic 480 Hz Physics**: Parabolic concave stadium bowls, toothed Xtreme Rail acceleration (Xtreme Dash), Left-Spin vs Right-Spin opposite-spin equalization (Spin-Steal), height-advantage Ratchet sniping, ballistic Burst shatter animation, and realistic acoustic Web Audio foley SFX.
+- **Battle Modes**: Practice (First to 4 Points, Quick 1-Round, Solo Spin Test), Official 3-on-3 Deck Battle, 3-Stage Tournament Cup Brackets (QF -> SF -> Final), 2P Local Hotseat (Space vs Enter simultaneous Ripcord Timing), Weekly Budget Challenge, Global Ranked ELO Matchmaking, and Live Online PvP Rooms (6-character room codes via Supabase Realtime).
+- **Cross-Device Cloud Save**: Save profile, credits, owned parts, Garage slots, and Global ELO to cloud and restore on any phone or PC using Sync Code (BB-XXXX-XXXX) or Blader Name + PIN.
+- **PWA Offline Support**: Installable on mobile and desktop browsers with full-screen 100dvh mobile battle view and haptic feedback.

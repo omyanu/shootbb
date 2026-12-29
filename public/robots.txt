@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://omyanu.github.io/shootbb/sitemap.xml

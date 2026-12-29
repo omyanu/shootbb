@@ -69,6 +69,20 @@ function applyCloudLoginPayload(data) {
   saveState(state);
 }
 
+function creditBarHtml() {
+  const lbl = state.settings.lang === 'id' ? 'Donasi' : 'Donate';
+  return `
+    <footer class="credit-bar" aria-label="Credits and disclaimer">
+      <div class="credit-text">
+        A fan-made Bey Blade simulator game. Not affiliated with or endorsed by any brand. All trademarks belong to their respective owners.
+        <a class="credit-link" href="https://www.instagram.com/yanuar_zg/" target="_blank" rel="noopener noreferrer">@yzg</a>
+      </div>
+      <a class="donate-btn" href="https://www.nihbuatjajan.com/yzg" target="_blank" rel="noopener noreferrer" aria-label="${lbl} @yzg">
+        ${iconSvg('heart', 14)}<span>${lbl}</span>
+      </a>
+    </footer>`;
+}
+
 // ============================================================================
 // APP STATE
 // ============================================================================
@@ -443,6 +457,7 @@ function renderGarage() {
         ${iconSvg('chevronRight', 24)}
       </button>
     </div>
+    ${creditBarHtml()}
   `;
 
   bindGaragePanelEvents();
@@ -1082,6 +1097,7 @@ function renderBattleSetup() {
         ${iconSvg('bolt', 24)}
       </button>
     </div>
+    ${creditBarHtml()}
   `;
 
   dom.panel.querySelectorAll('[data-btab]').forEach((b) => {
@@ -1591,6 +1607,7 @@ function renderRanks() {
       <div class="panel-section" style="padding-bottom:6px"><div class="section-label" style="margin:0"><span>${t('battle_history')}</span></div></div>
       ${histHtml}
     </div>
+    ${creditBarHtml()}
   `;
   const refBtn = document.getElementById('btn-lb-refresh');
   if (refBtn) refBtn.onclick = () => refreshOnlineLeaderboard();
@@ -3236,6 +3253,10 @@ function openSettingsModal() {
       <p>${idLang
         ? '1) Rakit Blade, Ratchet, Bit, Launcher & Sudut Launch di Garage. 2) Perhatikan tinggi Ratchet (60 vs 80): Bey rendah bisa melakukan uppercut Burst ke Bey tinggi. 3) Gunakan Bit datar (Flat/Rush/Gear Flat) untuk Xtreme Dash di rel bergigi, atau Ball/Orb untuk adu Spin Stamina. 4) Poin resmi: Spin +1, Over +2, Burst +2, Xtreme +3 (First to 4).'
         : '1) Assemble Blade, Ratchet, Bit, Launcher & Launch Tilt in Garage. 2) Watch Ratchet height (60 vs 80): shorter builds uppercut taller opponents for Burst Finishes. 3) Flat/Rush/GF bits trigger explosive Xtreme Dashes on the geared rail; Ball/Orb dominate spin endurance. 4) Official scoring: Spin +1, Over +2, Burst +2, Xtreme +3 (First to 4).'}</p>
+    </div>
+    <div class="info-card" style="display:flex;flex-direction:column;gap:8px">
+      <p style="margin:0;font-size:12px;line-height:1.45">A fan-made Bey Blade simulator game. Not affiliated with or endorsed by any brand. All trademarks belong to their respective owners. <a class="credit-link" href="https://www.instagram.com/yanuar_zg/" target="_blank" rel="noopener noreferrer">@yzg</a></p>
+      <a class="donate-btn" style="align-self:flex-start;height:34px;padding:0 14px" href="https://www.nihbuatjajan.com/yzg" target="_blank" rel="noopener noreferrer">${iconSvg('heart', 15)}<span>${idLang ? 'Donasi via NihBuatJajan' : 'Donate via NihBuatJajan'}</span></a>
     </div>
     <button type="button" class="sub-btn" style="color:var(--red);border-color:#ff4a3d44" id="btn-reset-all">${t('reset_save')}</button>
   `);
