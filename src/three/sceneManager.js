@@ -453,7 +453,7 @@ export class SceneManager {
     if (this.scene.fog) this.scene.fog.density = 0.032;
   }
 
-  enterBattleMode(stadiumId, playerBuild, playerNum, rivalBuild, rivalNum, p2ArrowColor = 0xff4a3d) {
+  enterBattleMode(stadiumId, playerBuild, playerNum, rivalBuild, rivalNum, p2ArrowColor = 0xff4a3d, p1ArrowColor = 0xffd21a) {
     this.mode = 'battle';
     this.showroomGroup.visible = false;
     if (this.garageBey) this.garageBey.visible = false;
@@ -493,7 +493,7 @@ export class SceneManager {
     };
 
     this.p1Mesh = buildBeybladeMesh(playerBuild, playerNum);
-    this.p1Arrow = this._createOwnerArrow(0xffd21a);
+    this.p1Arrow = this._createOwnerArrow(p1ArrowColor);
     this.p1Mesh.add(this.p1Arrow);
     placeReady(this.p1Mesh, playerBuild, -1);
     this.scene.add(this.p1Mesh);

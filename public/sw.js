@@ -1,5 +1,5 @@
-// Lightweight offline-capable Service Worker (Network-first for HTML/API, Stale-while-revalidate for assets)
-const CACHE_NAME = 'shoot-beyblade-v1';
+// Lightweight offline-capable Service Worker (Network-first for HTML/root, Cache-first for Vite hashed /assets/)
+const CACHE_NAME = 'shoot-beyblade-v2';
 const CORE_ASSETS = ['./', './index.html', './manifest.webmanifest', './icon.svg'];
 
 self.addEventListener('install', (event) => {
@@ -23,15 +23,17 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
   if (url.pathname.includes('/@vite') || url.pathname.includes('/src/')) return;
 
-  if (req.mode === 'navigate') {
+  if (req.mode === 'navigate' || !url.pathname.includes('/assets/')) {
     event.respondWith(
       fetch(req)
         .then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE_NAME).then((c) => c.put(req, copy));
+          if (res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((c) => c.put(req, copy));
+          }
           return res;
         })
-        .catch(() => caches.match('./index.html'))
+        .catch(() => caches.match(req).then((m) => m || caches.match('./index.html')))
     );
     return;
   }

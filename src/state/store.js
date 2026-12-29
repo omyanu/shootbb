@@ -75,10 +75,11 @@ function defaultState() {
     cupsWon: [],
     rivalsBeaten: [],
     weeklyCleared: false,
-    h2h: {}, // rivalId -> { wins, losses }
+    h2h: {}, // rivalId -> { wins, losses, name?, number? }
     records: {}, // stadiumId -> { bestSoloSec, fastestKoSec }
     stats: { wins: 0, losses: 0, xtreme: 0, burst: 0, over: 0, spin: 0 },
     history: [],
+    localUpdatedAt: 0,
   };
 }
 
@@ -108,17 +109,25 @@ export function loadState() {
   }
 }
 
-export function saveState(state) {
+let _onSaveHook = null;
+export function setOnSaveHook(fn) {
+  _onSaveHook = typeof fn === 'function' ? fn : null;
+}
+
+export function saveState(state, { silentCloud = false } = {}) {
   try {
+    if (!silentCloud) state.localUpdatedAt = Date.now();
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   } catch {
     // Ignore storage quota errors safely
   }
+  if (!silentCloud && _onSaveHook) _onSaveHook(state);
 }
 
 export function resetState() {
   try {
     localStorage.removeItem(STORAGE_KEY);
+    localStorage.removeItem('shoot-beyblade.online.v1');
   } catch {
     // ignore
   }

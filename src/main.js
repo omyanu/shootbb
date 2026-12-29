@@ -6,7 +6,7 @@ import {
 import { createTranslator } from './data/i18n.js';
 import { iconSvg, hydrateIcons, partSilhouetteSvg } from './data/icons.js';
 import {
-  loadState, saveState, resetState, createBuildFromKit,
+  loadState, saveState, setOnSaveHook, resetState, createBuildFromKit,
   isPartOwned, buildAutoName, getRankTier, RANK_TIERS,
   encodeDuelCode, decodeDuelCode,
 } from './state/store.js';
@@ -17,8 +17,8 @@ import { SceneManager } from './three/sceneManager.js';
 import { WORLD_SCALE } from './three/beyMesh.js';
 import { sfx } from './audio/sfx.js';
 import {
-  isOnlineConfigured, getOnlineCreds, saveOnlineCreds, getEloTier,
-  syncMyBladerProfile, loginBladerCloud, fetchGlobalLeaderboard, findRankedGhostOpponent,
+  isOnlineConfigured, getOnlineCreds, saveOnlineCreds, clearOnlineCreds, getEloTier,
+  syncMyBladerProfile, pullMyBladerCloud, loginBladerCloud, fetchGlobalLeaderboard, findRankedGhostOpponent,
   submitRankedMatchResult, generateRoomCode, hydrateRemoteBuild, LivePvpSession,
   subscribeLeaderboardLive, broadcastLeaderboardUpdate, patchLeaderboardRows, buildRemoteRivalFromRow,
 } from './net/online.js';
@@ -32,14 +32,51 @@ function haptic(pattern) {
 }
 
 let cloudSyncTimer = null;
-function scheduleCloudSave() {
+let _cloudDirty = false;
+let _cloudSyncInFlight = false;
+
+async function flushCloudSaveNow() {
+  if (!isOnlineConfigured() || !state.onboarded || _cloudSyncInFlight) return;
+  if (cloudSyncTimer) {
+    clearTimeout(cloudSyncTimer);
+    cloudSyncTimer = null;
+  }
+  _cloudDirty = false;
+  _cloudSyncInFlight = true;
+  try {
+    const b = getActiveSlotBuild();
+    const res = await syncMyBladerProfile(state.profile, b, buildAutoName(b), state);
+    if (res?.unauthorized) {
+      ui.cloudAuthExpired = true;
+    } else if (res) {
+      ui.cloudAuthExpired = false;
+    }
+  } catch {
+    _cloudDirty = true;
+  } finally {
+    _cloudSyncInFlight = false;
+  }
+}
+
+function scheduleCloudSave({ immediate = false } = {}) {
   if (!isOnlineConfigured() || !state.onboarded) return;
+  _cloudDirty = true;
+  if (immediate) {
+    flushCloudSaveNow();
+    return;
+  }
   if (cloudSyncTimer) clearTimeout(cloudSyncTimer);
   cloudSyncTimer = setTimeout(() => {
-    const b = getActiveSlotBuild();
-    syncMyBladerProfile(state.profile, b, buildAutoName(b), state).catch(() => {});
-  }, 5000);
+    flushCloudSaveNow();
+  }, 3500);
 }
+
+// Auto-sync every progression save to Cloud (debounced so rapid Garage edits only write once!)
+setOnSaveHook(() => scheduleCloudSave());
+
+window.addEventListener('pagehide', () => {
+  if (_cloudDirty) flushCloudSaveNow();
+});
 
 function applyCloudLoginPayload(data) {
   if (!data) return;
@@ -51,7 +88,8 @@ function applyCloudLoginPayload(data) {
     if (typeof sd.activeSlot === 'number') state.activeSlot = sd.activeSlot;
     if (Array.isArray(sd.slots) && sd.slots[0]) state.slots = sd.slots;
     if (sd.owned) state.owned = { ...state.owned, ...sd.owned };
-    if (Array.isArray(sd.savedSetups)) state.savedSetups = sd.savedSetups;
+    if (Array.isArray(sd.mySetups)) state.mySetups = sd.mySetups;
+    else if (Array.isArray(sd.savedSetups)) state.mySetups = sd.savedSetups;
     if (Array.isArray(sd.cupsWon)) state.cupsWon = sd.cupsWon;
     if (Array.isArray(sd.rivalsBeaten)) state.rivalsBeaten = sd.rivalsBeaten;
     if (sd.h2h) state.h2h = sd.h2h;
@@ -68,7 +106,10 @@ function applyCloudLoginPayload(data) {
   state.profile.number = data.number || state.profile.number;
   state.profile.city = data.city || state.profile.city;
   state.onboarded = true;
-  saveState(state);
+  const cloudTs = Number(data.save_data?.savedAt) || (data.updated_at ? Date.parse(data.updated_at) : 0) || Date.now();
+  state.localUpdatedAt = cloudTs;
+  ui.cloudAuthExpired = false;
+  saveState(state, { silentCloud: true });
 }
 
 function creditBarHtml() {
@@ -116,6 +157,7 @@ const ui = {
   lbLive: false,
   lastLiveRowId: null,
   overtakeChecked: false,
+  cloudAuthExpired: false,
   fabOpen: false,
   onlineStatus: '',
   pvpSession: null,
@@ -331,8 +373,12 @@ function attachLeaderboardLive() {
 }
 
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) detachLeaderboardLive();
-  else if (ui.screen === 'ranks' && !ui.battling) attachLeaderboardLive();
+  if (document.hidden) {
+    detachLeaderboardLive();
+    if (_cloudDirty) flushCloudSaveNow();
+  } else if (ui.screen === 'ranks' && !ui.battling) {
+    attachLeaderboardLive();
+  }
 });
 
 function switchScreen(screen) {
@@ -1872,6 +1918,20 @@ function renderRanks() {
               <strong style="font-size:20px;color:${h.wins >= h.losses && h.wins > 0 ? 'var(--good)' : 'var(--text)'}">${h.wins}–${h.losses}</strong>
             </div>`;
           }).join('')}
+          ${Object.entries(state.h2h)
+            .filter(([k]) => k.startsWith('online_'))
+            .slice(-6)
+            .reverse()
+            .map(([k, h]) => {
+              const uid = k.slice(7);
+              const lbMatch = ui.leaderboard.find((r) => r.id === uid);
+              const dispNum = h.number || lbMatch?.number || '07';
+              const dispName = h.name || lbMatch?.name || 'ONLINE';
+              return `<div class="result-stat" style="display:flex;justify-content:space-between;align-items:center;border-color:rgba(56,189,248,0.35)">
+                <span style="color:var(--cyan)">#${dispNum} ${dispName}</span>
+                <strong style="font-size:20px;color:${h.wins >= h.losses && h.wins > 0 ? 'var(--good)' : 'var(--text)'}">${h.wins}–${h.losses}</strong>
+              </div>`;
+            }).join('')}
         </div>
       </div>
       <div class="panel-section">
@@ -2046,13 +2106,15 @@ function launchRound() {
   closeModal();
 
   clearTauntBubbles();
+  const isPvpGuest = Boolean(ctx.isLivePvp && !ctx.isHost);
   scene.enterBattleMode(
     ctx.stadiumId,
     ctx.isLivePvp ? ctx.hostBuild : ctx.playerBuild,
     ctx.isLivePvp ? (ctx.isHost ? state.profile.number : ctx.rival.number) : state.profile.number,
     ctx.isLivePvp ? ctx.guestBuild : ctx.activeRivalBuild,
     ctx.isLivePvp ? (ctx.isHost ? ctx.rival.number : state.profile.number) : (ctx.rival ? ctx.rival.number : null),
-    ctx.isLocal2P ? 0x38bdf8 : 0xff4a3d
+    isPvpGuest ? 0xffd21a : (ctx.isLocal2P ? 0x38bdf8 : 0xff4a3d),
+    isPvpGuest ? 0xff4a3d : 0xffd21a
   );
   scene.setBattleCamera(state.settings.defaultCam || 'action');
   scene.resize();
@@ -2482,7 +2544,7 @@ function renderBattleHud() {
       ui.playbackTime = Number(scrub.value);
       ui.lastEventIdx = 999999; // silence burst/hit spam when scrubbing manually
       applyPlaybackFrameAt(ui.playbackTime);
-      updateTauntBubbles(now);
+      updateTauntBubbles(performance.now());
     };
     dom.bottomCenter.querySelectorAll('[data-rspd]').forEach((b) => {
       b.onclick = () => {
@@ -2592,23 +2654,7 @@ function startPlaybackLoop() {
       updateTauntBubbles(now);
 
       if (ui.playbackTime >= sim.totalReplayDuration) {
-        dom.bottomCenter.querySelectorAll('[data-taunt]').forEach((btn) => {
-    btn.onclick = () => {
-      const em = btn.dataset.taunt;
-      sfx.playClick();
-      const mySide = ctx.isLivePvp && !ctx.isHost ? 2 : 1;
-      spawnTauntBubble(mySide, em);
-      if (ctx.isLivePvp) {
-        ui.pvpSession?.sendTaunt(em);
-      } else if (ctx.rival && Math.random() < 0.65) {
-        // AI playful reaction back!
-        const replies = ['😈', '😤', '⚡', '👏', '🔥', '😎'];
-        setTimeout(() => spawnTauntBubble(2, replies[Math.floor(Math.random() * replies.length)]), 550);
-      }
-    };
-  });
-
-  if (ui.replayMode) {
+        if (ui.replayMode) {
           ui.playbackTime = 0;
           ui.lastEventIdx = 0;
           bannerShown = false;
@@ -2647,10 +2693,14 @@ function applyPlaybackFrameAt(timeSec) {
   const frame = sim.frames[idx];
   scene.applyBattleFrame(frame, ui.matchContext.stadiumId);
 
-  // Update HUD Telemetry
+  // Update HUD Telemetry (mirror p1/p2 on Live PvP Guest screen so YOUR RPM & Lock always track YOUR Bey!)
+  const ctx = ui.matchContext;
+  const isPvpGuest = Boolean(ctx?.isLivePvp && !ctx?.isHost);
+  const myFrame = isPvpGuest && frame.p2 ? frame.p2 : frame.p1;
+  const oppFrame = isPvpGuest ? frame.p1 : frame.p2;
   const rpmEl = document.getElementById('hud-rpm');
   const timeEl = document.getElementById('hud-time');
-  if (rpmEl) rpmEl.innerHTML = `${frame.p1.rpm.toLocaleString()}<small>RPM</small>`;
+  if (rpmEl) rpmEl.innerHTML = `${myFrame.rpm.toLocaleString()}<small>RPM</small>`;
   if (timeEl) timeEl.innerHTML = `${Math.min(timeSec, sim.duration).toFixed(2)}<small>s</small>`;
 
   const updateLock = (barId, txtId, pctDmg) => {
@@ -2663,8 +2713,8 @@ function applyPlaybackFrameAt(timeSec) {
     }
     if (txt) txt.textContent = `LOCK ${rem}%`;
   };
-  updateLock('hud-p1-bar', 'hud-p1-lock', frame.p1.burstPct);
-  if (frame.p2) updateLock('hud-p2-bar', 'hud-p2-lock', frame.p2.burstPct);
+  updateLock('hud-p1-bar', 'hud-p1-lock', myFrame.burstPct);
+  if (oppFrame) updateLock('hud-p2-bar', 'hud-p2-lock', oppFrame.burstPct);
 
   const scrub = document.getElementById('rep-scrub');
   if (scrub) scrub.value = Math.min(timeSec, sim.totalReplayDuration).toFixed(2);
@@ -2725,6 +2775,8 @@ function finalizeRoundAndShowModal() {
       const playerWon = ctx.p1Score >= ctx.targetScore;
       if (ctx.rival && ctx.rival.id !== 'friend_code' && ctx.rival.id !== 'local_p2') {
         if (!state.h2h[ctx.rival.id]) state.h2h[ctx.rival.id] = { wins: 0, losses: 0 };
+        state.h2h[ctx.rival.id].name = ctx.rival.name;
+        state.h2h[ctx.rival.id].number = ctx.rival.number;
         if (playerWon) state.h2h[ctx.rival.id].wins++;
         else state.h2h[ctx.rival.id].losses++;
       }
@@ -2820,7 +2872,7 @@ function finalizeRoundAndShowModal() {
   ctx.lastEarnedCredits = earnedCredits;
   ctx.lastEarnedPoints = earnedPoints;
   saveState(state);
-  scheduleCloudSave();
+  scheduleCloudSave({ immediate: true });
   syncHeader();
   renderBattleHud();
   showRoundResultModal();
@@ -2841,10 +2893,11 @@ function showRoundResultModal() {
       ? `${playerWon ? t('you_win') : t('you_lose')} · ${ctx.p1Score}–${ctx.p2Score}`
       : `${finTitle} (${ctx.p1Score}–${ctx.p2Score})`;
 
-  // Run Counterfactual Setup Advisor whenever player loses a round!
+  // Run Counterfactual Setup Advisor whenever player loses a round (disabled in Live PvP to keep Host/Guest deterministic!)
   let advisorHtml = '';
-  if (!sim.solo && sim.winner === 2 && ctx.rival) {
-    const fixes = runSetupAdvisor(ctx.playerBuild, ctx.rival.build, ctx.stadiumId, sim.seed, state.owned);
+  const advisorRivalBuild = ctx.activeRivalBuild || ctx.rival?.build;
+  if (!sim.solo && !ctx.isLivePvp && sim.winner === 2 && advisorRivalBuild) {
+    const fixes = runSetupAdvisor(ctx.playerBuild, advisorRivalBuild, ctx.stadiumId, sim.seed, state.owned);
     if (fixes.length) {
       advisorHtml = `
         <div class="advisor-box">
@@ -3503,6 +3556,7 @@ function openProfileModal(focusRestore = false) {
         <div class="result-stat"><span>WINS</span><strong>${state.stats.wins}</strong></div>
         <div class="result-stat"><span>CUPS</span><strong>${state.cupsWon.length}/${CUPS.length}</strong></div>
       </div>
+      ${ui.cloudAuthExpired ? `<p style="margin:0;font-size:12px;font-weight:700;color:var(--red)">${idLang ? 'Sesi cloud perangkat ini kedaluwarsa. Muat ulang akun via Kode Sync atau Nama + PIN di bawah.' : 'Device cloud session expired. Restore your account below via Sync Code or Name + PIN.'}</p>` : ''}
       ${statusMsg ? `<p style="margin:0;font-size:12px;font-weight:700;color:${statusErr ? 'var(--red)' : 'var(--good)'}">${statusMsg}</p>` : ''}
       <button type="button" class="cta" id="pr-save"><span>${idLang ? 'SIMPAN & SYNC CLOUD' : 'SAVE & SYNC CLOUD'}</span>${iconSvg('check', 22)}</button>
 
@@ -3540,7 +3594,11 @@ function openProfileModal(focusRestore = false) {
         if (btn) btn.disabled = true;
         const activeB = getActiveSlotBuild();
         const synced = await syncMyBladerProfile(state.profile, activeB, buildAutoName(activeB), state, pinVal);
-        if (synced) {
+        if (synced?.unauthorized) {
+          ui.cloudAuthExpired = true;
+          drawProfile(idLang ? 'Sesi perangkat kedaluwarsa. Muat ulang akun via Kode Sync atau Nama + PIN.' : 'Device session expired. Restore account via Sync Code or Name + PIN.', true);
+        } else if (synced) {
+          ui.cloudAuthExpired = false;
           drawProfile(idLang ? `Profil & progres tersimpan ke Cloud! Kode Sync: ${synced.sync_code}` : `Profile & progress synced! Sync Code: ${synced.sync_code}`, false);
         } else {
           drawProfile(idLang ? 'Tersimpan lokal (Cloud sedang offline).' : 'Saved locally (Cloud offline).', true);
@@ -3637,7 +3695,9 @@ function openSettingsModal() {
     };
   });
   document.getElementById('btn-reset-all').onclick = () => {
+    clearOnlineCreds();
     state = resetState();
+    ui.cloudAuthExpired = false;
     closeModal();
     scene.setGarageBey(getActiveSlotBuild(), state.profile.number);
     render();
@@ -3683,17 +3743,38 @@ if (!state.onboarded) {
   openStarterOnboardingModal();
 }
 
-// Auto-sync Online Ranked Blader profile + check offline rank overtake + support ?room=XXXXXX deep-links!
+// Smart Pull-Before-Push Cloud Sync + Offline Rank Overtake Check + ?room=XXXXXX deep-links!
 if (isOnlineConfigured()) {
   if (state.onboarded) {
-    const b0 = getActiveSlotBuild();
-    syncMyBladerProfile(state.profile, b0, buildAutoName(b0), state).then(() => {
-      fetchGlobalLeaderboard(30).then((rows) => {
-        ui.leaderboard = rows;
-        checkOfflineRankOvertake(rows, { allowModal: true });
-        if (ui.screen === 'ranks') renderRanks();
-      });
-    });
+    (async () => {
+      const creds = getOnlineCreds();
+      if (creds.bladerId) {
+        const pulled = await pullMyBladerCloud();
+        if (pulled?.data) {
+          const cd = pulled.data;
+          const cloudSavedAt = Number(cd.save_data?.savedAt) || (cd.updated_at ? Date.parse(cd.updated_at) : 0);
+          const localSavedAt = Number(state.localUpdatedAt) || 0;
+          const cloudMatches = (cd.save_data?.stats?.wins || 0) + (cd.save_data?.stats?.losses || 0);
+          const localMatches = (state.stats?.wins || 0) + (state.stats?.losses || 0);
+          // Pull cloud if cloud is newer, OR if local has no timestamp yet and cloud has equal/more progress
+          if (cd.save_data && (cloudSavedAt > localSavedAt + 1500 || (localSavedAt === 0 && cloudMatches >= localMatches))) {
+            applyCloudLoginPayload(cd);
+            scene.setGarageBey(getActiveSlotBuild(), state.profile.number);
+            render();
+          } else if (localSavedAt > cloudSavedAt + 1500) {
+            await flushCloudSaveNow();
+          }
+        } else if (pulled?.unauthorized) {
+          ui.cloudAuthExpired = true;
+        }
+      } else {
+        await flushCloudSaveNow();
+      }
+      const rows = await fetchGlobalLeaderboard(30);
+      ui.leaderboard = rows;
+      checkOfflineRankOvertake(rows, { allowModal: true });
+      if (ui.screen === 'ranks') renderRanks();
+    })();
   } else {
     fetchGlobalLeaderboard(30).then((rows) => { ui.leaderboard = rows; });
   }

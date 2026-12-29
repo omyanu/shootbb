@@ -48,6 +48,12 @@ export function saveOnlineCreds(creds) {
   } catch {}
 }
 
+export function clearOnlineCreds() {
+  try {
+    localStorage.removeItem(CRED_KEY);
+  } catch {}
+}
+
 export function getEloTier(elo = 1000) {
   if (elo >= 1450) return { name: 'X-LEGEND', color: '#ff4a3d' };
   if (elo >= 1300) return { name: 'MASTER', color: '#ffd21a' };
@@ -100,7 +106,7 @@ export async function syncMyBladerProfile(profile, activeBuild, bestCombo, saveS
     paint: activeBuild.paint || {},
   };
 
-  // Compact cloud save snapshot (credits, owned parts, 3 slots, cups, stats, profile)
+  // Compact cloud save snapshot (credits, owned parts, 3 slots, setups, H2H, cups, stats, profile, timestamp)
   const cloudSave = saveStateObj ? {
     profile: saveStateObj.profile,
     credits: saveStateObj.credits,
@@ -108,14 +114,16 @@ export async function syncMyBladerProfile(profile, activeBuild, bestCombo, saveS
     activeSlot: saveStateObj.activeSlot,
     slots: saveStateObj.slots,
     owned: saveStateObj.owned,
-    savedSetups: saveStateObj.savedSetups || [],
+    mySetups: saveStateObj.mySetups || [],
     cupsWon: saveStateObj.cupsWon || [],
     rivalsBeaten: saveStateObj.rivalsBeaten || [],
     h2h: saveStateObj.h2h || {},
     weeklyCleared: Boolean(saveStateObj.weeklyCleared),
     stats: saveStateObj.stats,
     records: saveStateObj.records || {},
-    history: (saveStateObj.history || []).slice(0, 15),
+    history: (saveStateObj.history || []).slice(0, 20),
+    lastSeenRankPos: saveStateObj.lastSeenRankPos ?? null,
+    savedAt: saveStateObj.localUpdatedAt || Date.now(),
   } : null;
 
   const { data, error } = await supabase.rpc('sync_blader_cloud', {
@@ -132,7 +140,7 @@ export async function syncMyBladerProfile(profile, activeBuild, bestCombo, saveS
 
   if (error || !data) {
     console.warn('[online] cloud sync failed:', error?.message);
-    return null;
+    return error?.message?.toLowerCase().includes('unauthorized') ? { unauthorized: true } : null;
   }
 
   creds.bladerId = data.id;
@@ -144,6 +152,31 @@ export async function syncMyBladerProfile(profile, activeBuild, bestCombo, saveS
   if (typeof data.has_pin === 'boolean') creds.hasPin = data.has_pin;
   saveOnlineCreds(creds);
   return data;
+}
+
+export async function pullMyBladerCloud() {
+  if (!supabase) return null;
+  const creds = getOnlineCreds();
+  if (!creds.bladerId) return null;
+
+  const { data, error } = await supabase.rpc('pull_blader_cloud', {
+    p_id: creds.bladerId,
+    p_secret: creds.secret,
+  });
+  if (error || !data) {
+    const unauthorized = Boolean(error?.message?.toLowerCase().includes('unauthorized'));
+    if (!unauthorized) console.warn('[online] cloud pull failed:', error?.message);
+    return { error: error?.message || 'Cloud pull failed', unauthorized };
+  }
+
+  creds.elo = data.elo;
+  creds.wins = data.wins;
+  creds.losses = data.losses;
+  creds.winStreak = data.win_streak;
+  if (data.sync_code) creds.syncCode = data.sync_code;
+  if (typeof data.has_pin === 'boolean') creds.hasPin = data.has_pin;
+  saveOnlineCreds(creds);
+  return { data };
 }
 
 export async function loginBladerCloud({ syncCode = null, name = null, pin = null }) {
