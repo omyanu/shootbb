@@ -1607,10 +1607,20 @@ h1.hero-title.long {
   .telemetry-cell .t-val { font-size: 28px; }
   .replay-bar { min-width: 290px; padding: 6px 10px; }
 
-  /* Ultra-compact Mobile In-Game Battle HUD so the 3D stadium stays wide open! */
-  body.battling #heading { top: 8px; left: 8px; right: auto; }
-  body.battling #battle-tools { top: 8px; right: 8px; gap: 4px; }
-  body.battling #bottom-center { bottom: 10px; gap: 6px; }
+  /* Ultra-compact Full-Screen Mobile In-Game Battle HUD (100dvh viewport, zero dead space!) */
+  body.battling #shell {
+    display: block;
+    height: 100dvh;
+    padding-bottom: 0;
+  }
+  body.battling #stage {
+    height: 100dvh;
+    min-height: 100dvh;
+  }
+  body.battling #dock { display: none; }
+  body.battling #heading { top: 10px; left: 10px; right: auto; }
+  body.battling #battle-tools { top: 10px; right: 10px; gap: 4px; }
+  body.battling #bottom-center { bottom: max(14px, env(safe-area-inset-bottom)); gap: 8px; }
   .score-card { min-width: 148px; max-width: 176px; padding: 6px 8px; }
   .score-top { margin-bottom: 4px; }
   .score-round { font-size: 11px; }

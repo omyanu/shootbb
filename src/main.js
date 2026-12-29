@@ -3144,6 +3144,7 @@ function openProfileModal(focusRestore = false) {
         <div class="result-stat"><span>WINS</span><strong>${state.stats.wins}</strong></div>
         <div class="result-stat"><span>CUPS</span><strong>${state.cupsWon.length}/${CUPS.length}</strong></div>
       </div>
+      ${statusMsg ? `<p style="margin:0;font-size:12px;font-weight:700;color:${statusErr ? 'var(--red)' : 'var(--good)'}">${statusMsg}</p>` : ''}
       <button type="button" class="cta" id="pr-save"><span>${idLang ? 'SIMPAN & SYNC CLOUD' : 'SAVE & SYNC CLOUD'}</span>${iconSvg('check', 22)}</button>
 
       ${isOnlineConfigured() ? `
@@ -3157,7 +3158,6 @@ function openProfileModal(focusRestore = false) {
           </div>
           <button type="button" class="sub-btn" style="height:40px;border-color:var(--cyan);color:var(--cyan)" id="pr-login">${iconSvg('user', 15)}<span>${idLang ? 'MUAT AKUN CLOUD' : 'RESTORE CLOUD ACCOUNT'}</span></button>
         </div>` : ''}
-      ${statusMsg ? `<p style="margin:0;font-size:12px;font-weight:700;color:${statusErr ? 'var(--red)' : 'var(--good)'}">${statusMsg}</p>` : ''}
     `);
 
     const cpBtn = document.getElementById('pr-copy-sync');
