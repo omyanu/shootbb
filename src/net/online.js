@@ -37,7 +37,7 @@ export function getOnlineCreds() {
       }
     }
   } catch {}
-  const fresh = { bladerId: null, secret: makeDeviceSecret(), syncCode: null, hasPin: false, elo: 1000, wins: 0, losses: 0, winStreak: 0, rankPos: null };
+  const fresh = { bladerId: null, secret: makeDeviceSecret(), syncCode: null, hasPin: false, elo: 1000, wins: 0, losses: 0, winStreak: 0, rankPos: null, lastSeenRankPos: null };
   saveOnlineCreds(fresh);
   return fresh;
 }
@@ -171,33 +171,29 @@ export async function loginBladerCloud({ syncCode = null, name = null, pin = nul
   return { data };
 }
 
-export async function fetchGlobalLeaderboard(limit = 30) {
-  if (!supabase) return [];
-  const { data, error } = await supabase
-    .from('bladers')
-    .select('id, name, number, city, elo, wins, losses, win_streak, best_combo, active_build, updated_at')
-    .order('elo', { ascending: false })
-    .order('wins', { ascending: false })
-    .limit(limit);
-  if (error) {
-    console.warn('[online] leaderboard fetch failed:', error.message);
-    return [];
-  }
-  return data || [];
+// Client-side 30s TTL cache + zero-DB-load Broadcast channel so thousands of users stay comfortably on Supabase Free Tier
+let _lbCache = { rows: null, ts: 0, limit: 0 };
+let _lbChannel = null;
+
+export function invalidateLeaderboardCache() {
+  _lbCache = { rows: null, ts: 0, limit: 0 };
 }
 
-export async function findRankedGhostOpponent(myElo = 1000) {
-  if (!supabase) return null;
-  const creds = getOnlineCreds();
-  const rows = await fetchGlobalLeaderboard(40);
-  const candidates = rows.filter((r) => r.id !== creds.bladerId);
-  if (!candidates.length) return null;
+export function patchLeaderboardRows(rows, incoming) {
+  if (!incoming || !incoming.id) return rows || [];
+  const next = Array.isArray(rows) ? rows.map((r) => ({ ...r })) : [];
+  const idx = next.findIndex((r) => r.id === incoming.id);
+  if (idx >= 0) {
+    next[idx] = { ...next[idx], ...incoming };
+  } else {
+    next.push({ ...incoming });
+  }
+  next.sort((a, b) => (b.elo - a.elo) || (b.wins - a.wins));
+  return next.slice(0, 30);
+}
 
-  // Sort by closest ELO distance, then pick randomly among the top 4 closest opponents for variety
-  candidates.sort((a, b) => Math.abs(a.elo - myElo) - Math.abs(b.elo - myElo));
-  const pool = candidates.slice(0, Math.min(4, candidates.length));
-  const pick = pool[Math.floor(Math.random() * pool.length)];
-
+export function buildRemoteRivalFromRow(pick) {
+  if (!pick) return null;
   return {
     id: `online_${pick.id}`,
     onlineId: pick.id,
@@ -211,6 +207,91 @@ export async function findRankedGhostOpponent(myElo = 1000) {
     reward: 50,
     build: hydrateRemoteBuild(pick.active_build),
   };
+}
+
+export async function fetchGlobalLeaderboard(limit = 30, { force = false } = {}) {
+  if (!supabase) return [];
+  if (!force && _lbCache.rows && _lbCache.limit >= limit && Date.now() - _lbCache.ts < 30000) {
+    return _lbCache.rows.slice(0, limit);
+  }
+  const { data, error } = await supabase
+    .from('bladers')
+    .select('id, name, number, city, elo, wins, losses, win_streak, best_combo, active_build, updated_at')
+    .order('elo', { ascending: false })
+    .order('wins', { ascending: false })
+    .limit(limit);
+  if (error) {
+    console.warn('[online] leaderboard fetch failed:', error.message);
+    return _lbCache.rows ? _lbCache.rows.slice(0, limit) : [];
+  }
+  const rows = data || [];
+  _lbCache = { rows, ts: Date.now(), limit };
+  return rows;
+}
+
+export function subscribeLeaderboardLive(onRowUpdate, onStatusChange) {
+  if (!supabase) return () => {};
+  if (_lbChannel) {
+    supabase.removeChannel(_lbChannel);
+    _lbChannel = null;
+  }
+  const ch = supabase.channel('leaderboard:global', {
+    config: { broadcast: { self: false } },
+  });
+  ch.on('broadcast', { event: 'lb_update' }, ({ payload }) => {
+    if (!payload || !payload.id) return;
+    if (_lbCache.rows) _lbCache.rows = patchLeaderboardRows(_lbCache.rows, payload);
+    onRowUpdate?.(payload);
+  });
+  ch.subscribe((status) => {
+    onStatusChange?.(status === 'SUBSCRIBED');
+  });
+  _lbChannel = ch;
+  return () => {
+    if (_lbChannel === ch) _lbChannel = null;
+    onStatusChange?.(false);
+    supabase.removeChannel(ch);
+  };
+}
+
+export function broadcastLeaderboardUpdate(row) {
+  if (!supabase || !row || !row.id) return;
+  const payload = {
+    id: row.id,
+    name: row.name,
+    number: row.number,
+    city: row.city,
+    elo: row.elo,
+    wins: row.wins,
+    losses: row.losses,
+    best_combo: row.best_combo,
+  };
+  if (_lbCache.rows) _lbCache.rows = patchLeaderboardRows(_lbCache.rows, payload);
+  if (_lbChannel) {
+    _lbChannel.send({ type: 'broadcast', event: 'lb_update', payload });
+    return;
+  }
+  // Ephemeral single-shot broadcast so players outside RANKS hold 0 idle Realtime sockets
+  const temp = supabase.channel('leaderboard:global', { config: { broadcast: { self: false } } });
+  temp.subscribe((status) => {
+    if (status === 'SUBSCRIBED') {
+      temp.send({ type: 'broadcast', event: 'lb_update', payload });
+      setTimeout(() => supabase.removeChannel(temp), 500);
+    }
+  });
+}
+
+export async function findRankedGhostOpponent(myElo = 1000) {
+  if (!supabase) return null;
+  const creds = getOnlineCreds();
+  const rows = await fetchGlobalLeaderboard(40);
+  const candidates = rows.filter((r) => r.id !== creds.bladerId);
+  if (!candidates.length) return null;
+
+  // Sort by closest ELO distance, then pick randomly among the top 4 closest opponents for variety
+  candidates.sort((a, b) => Math.abs(a.elo - myElo) - Math.abs(b.elo - myElo));
+  const pool = candidates.slice(0, Math.min(4, candidates.length));
+  return buildRemoteRivalFromRow(pool[Math.floor(Math.random() * pool.length)]);
 }
 
 export async function submitRankedMatchResult({
@@ -252,7 +333,9 @@ export async function submitRankedMatchResult({
   creds.losses = data.losses;
   creds.winStreak = data.win_streak;
   creds.rankPos = data.rank_pos;
+  creds.lastSeenRankPos = data.rank_pos;
   saveOnlineCreds(creds);
+  invalidateLeaderboardCache();
   return data;
 }
 

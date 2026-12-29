@@ -17,9 +17,10 @@ import { SceneManager } from './three/sceneManager.js';
 import { WORLD_SCALE } from './three/beyMesh.js';
 import { sfx } from './audio/sfx.js';
 import {
-  isOnlineConfigured, getOnlineCreds, getEloTier,
+  isOnlineConfigured, getOnlineCreds, saveOnlineCreds, getEloTier,
   syncMyBladerProfile, loginBladerCloud, fetchGlobalLeaderboard, findRankedGhostOpponent,
   submitRankedMatchResult, generateRoomCode, hydrateRemoteBuild, LivePvpSession,
+  subscribeLeaderboardLive, broadcastLeaderboardUpdate, patchLeaderboardRows, buildRemoteRivalFromRow,
 } from './net/online.js';
 
 function haptic(pattern) {
@@ -37,7 +38,7 @@ function scheduleCloudSave() {
   cloudSyncTimer = setTimeout(() => {
     const b = getActiveSlotBuild();
     syncMyBladerProfile(state.profile, b, buildAutoName(b), state).catch(() => {});
-  }, 2200);
+  }, 5000);
 }
 
 function applyCloudLoginPayload(data) {
@@ -58,6 +59,7 @@ function applyCloudLoginPayload(data) {
     if (sd.stats) state.stats = { ...state.stats, ...sd.stats };
     if (sd.records) state.records = sd.records;
     if (Array.isArray(sd.history)) state.history = sd.history;
+    if (typeof sd.lastSeenRankPos === 'number') state.lastSeenRankPos = sd.lastSeenRankPos;
   } else if (data.active_build) {
     state.slots[0] = hydrateRemoteBuild(data.active_build);
     state.activeSlot = 0;
@@ -111,6 +113,10 @@ const ui = {
   // Online Ranked & Live PvP state
   leaderboard: [],
   lbLoading: false,
+  lbLive: false,
+  lastLiveRowId: null,
+  overtakeChecked: false,
+  fabOpen: false,
   onlineStatus: '',
   pvpSession: null,
   pvpRoomCode: '',
@@ -285,6 +291,50 @@ function syncHeader() {
   });
 }
 
+let _unsubLbLive = null;
+let _pendingRankedSubmit = null;
+
+function detachLeaderboardLive() {
+  if (_unsubLbLive) {
+    _unsubLbLive();
+    _unsubLbLive = null;
+  }
+  ui.lbLive = false;
+}
+
+function attachLeaderboardLive() {
+  if (!isOnlineConfigured() || _unsubLbLive || document.hidden) return;
+  _unsubLbLive = subscribeLeaderboardLive(
+    (payload) => {
+      ui.leaderboard = patchLeaderboardRows(ui.leaderboard, payload);
+      ui.lastLiveRowId = payload.id;
+      const creds = getOnlineCreds();
+      const idx = ui.leaderboard.findIndex((r) => r.id === creds.bladerId);
+      if (idx >= 0) {
+        creds.rankPos = idx + 1;
+        creds.lastSeenRankPos = idx + 1;
+        saveOnlineCreds(creds);
+      }
+      if (ui.screen === 'ranks') renderRanks();
+      setTimeout(() => {
+        if (ui.lastLiveRowId === payload.id) {
+          ui.lastLiveRowId = null;
+          if (ui.screen === 'ranks') renderRanks();
+        }
+      }, 1800);
+    },
+    (isSub) => {
+      ui.lbLive = isSub;
+      if (ui.screen === 'ranks') renderRanks();
+    }
+  );
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) detachLeaderboardLive();
+  else if (ui.screen === 'ranks' && !ui.battling) attachLeaderboardLive();
+});
+
 function switchScreen(screen) {
   if (screen === 'profile') {
     openProfileModal();
@@ -292,16 +342,21 @@ function switchScreen(screen) {
   }
   ui.screen = screen;
   ui.previewBuild = null;
+  ui.fabOpen = false;
   hideDeltaTip();
   if (ui.spinTest) {
     ui.spinTest = false;
     scene.setGarageSpinTest(false);
     sfx.stopSpinHum();
   }
+  if (screen !== 'ranks') detachLeaderboardLive();
   if (screen === 'garage' || screen === 'ranks') {
     scene.enterGarageMode();
     scene.setGarageBey(getDisplayedGarageBuild(), state.profile.number);
-    if (screen === 'ranks') refreshOnlineLeaderboard();
+    if (screen === 'ranks') {
+      attachLeaderboardLive();
+      refreshOnlineLeaderboard();
+    }
   } else if (screen === 'battle') {
     scene.previewStadium(ui.selectedStadium);
   }
@@ -424,38 +479,58 @@ function renderGarage() {
     });
   });
 
-  // 3. Bottom-Right Garage View Tools
+  // 3. Bottom-Right Garage View Tools (Desktop bar / Mobile Speed-Dial FAB)
+  dom.viewtools.classList.toggle('fab-open', ui.fabOpen);
   dom.viewtools.innerHTML = `
-    <button class="outline-btn ${ui.exploded ? 'on' : ''}" type="button" id="btn-explode" aria-label="${ui.exploded ? t('close_view') : t('explode_view')}">
-      ${iconSvg('layers', 17)}<span>${ui.exploded ? t('close_view') : t('explode_view')}</span>
-    </button>
-    <button class="outline-btn" type="button" id="btn-paint" aria-label="${t('paint_stickers')}">
-      ${iconSvg('palette', 17)}<span>${t('paint_stickers')}</span>
-    </button>
-    <button class="outline-btn ${ui.spinTest ? 'on' : ''}" type="button" id="btn-spintest" aria-label="${ui.spinTest ? t('stop_spin') : t('spin_test')}">
-      ${iconSvg('spin', 17)}<span>${ui.spinTest ? t('stop_spin') : t('spin_test')}</span>
-    </button>
-    <button class="outline-btn" type="button" id="btn-card" aria-label="${t('share_card')}">
-      ${iconSvg('camera', 17)}<span>${t('share_card')}</span>
-    </button>
-    <div class="cam-group">
-      <button type="button" id="cam-out" aria-label="Zoom out">${iconSvg('minus', 16)}</button>
-      <button type="button" id="cam-in" aria-label="Zoom in">${iconSvg('plus', 16)}</button>
-      <button type="button" id="cam-reset" aria-label="Reset camera">${iconSvg('reset', 16)}</button>
+    <div class="viewtools-items">
+      <button class="outline-btn ${ui.exploded ? 'on' : ''}" type="button" id="btn-explode" aria-label="${ui.exploded ? t('close_view') : t('explode_view')}">
+        ${iconSvg('layers', 17)}<span>${ui.exploded ? t('close_view') : t('explode_view')}</span>
+      </button>
+      <button class="outline-btn" type="button" id="btn-paint" aria-label="${t('paint_stickers')}">
+        ${iconSvg('palette', 17)}<span>${t('paint_stickers')}</span>
+      </button>
+      <button class="outline-btn ${ui.spinTest ? 'on' : ''}" type="button" id="btn-spintest" aria-label="${ui.spinTest ? t('stop_spin') : t('spin_test')}">
+        ${iconSvg('spin', 17)}<span>${ui.spinTest ? t('stop_spin') : t('spin_test')}</span>
+      </button>
+      <button class="outline-btn" type="button" id="btn-card" aria-label="${t('share_card')}">
+        ${iconSvg('camera', 17)}<span>${t('share_card')}</span>
+      </button>
+      <div class="cam-group">
+        <button type="button" id="cam-out" aria-label="Zoom out">${iconSvg('minus', 16)}</button>
+        <button type="button" id="cam-in" aria-label="Zoom in">${iconSvg('plus', 16)}</button>
+        <button type="button" id="cam-reset" aria-label="Reset camera">${iconSvg('reset', 16)}</button>
+      </div>
     </div>
+    <button type="button" class="fab-toggle ${ui.fabOpen ? 'open' : ''}" id="btn-fab-tools" aria-label="${state.settings.lang === 'id' ? 'Alat 3D' : '3D Tools'}" aria-expanded="${ui.fabOpen}">
+      ${iconSvg(ui.fabOpen ? 'close' : 'wrench', 20)}
+    </button>
   `;
+  const fabBtn = document.getElementById('btn-fab-tools');
+  if (fabBtn) {
+    fabBtn.onclick = () => {
+      sfx.playClick();
+      ui.fabOpen = !ui.fabOpen;
+      dom.viewtools.classList.toggle('fab-open', ui.fabOpen);
+      fabBtn.classList.toggle('open', ui.fabOpen);
+      fabBtn.setAttribute('aria-expanded', String(ui.fabOpen));
+      fabBtn.innerHTML = iconSvg(ui.fabOpen ? 'close' : 'wrench', 20);
+    };
+  }
   document.getElementById('btn-explode').onclick = () => {
     sfx.playClick();
     ui.exploded = !ui.exploded;
+    ui.fabOpen = false;
     scene.setExplode(ui.exploded);
     renderGarage();
   };
   document.getElementById('btn-paint').onclick = () => {
     sfx.playClick();
+    ui.fabOpen = false;
     openPaintModal();
   };
   document.getElementById('btn-spintest').onclick = () => {
     ui.spinTest = !ui.spinTest;
+    ui.fabOpen = false;
     scene.setGarageSpinTest(ui.spinTest);
     if (ui.spinTest) {
       sfx.playRipcord();
@@ -467,11 +542,12 @@ function renderGarage() {
   };
   document.getElementById('btn-card').onclick = () => {
     sfx.playClick();
+    ui.fabOpen = false;
     openBuildCardModal();
   };
   document.getElementById('cam-out').onclick = () => scene.zoom(0.18);
   document.getElementById('cam-in').onclick = () => scene.zoom(-0.18);
-  document.getElementById('cam-reset').onclick = () => scene.resetCamera(false);
+  document.getElementById('cam-reset').onclick = () => { ui.fabOpen = false; scene.resetCamera(false); };
 
   // 4. Right Panel (#panel)
   const tabs = [
@@ -1373,21 +1449,108 @@ function renderBattleSetup() {
 // ============================================================================
 // RANKS SCREEN
 // ============================================================================
-async function refreshOnlineLeaderboard() {
-  if (!isOnlineConfigured()) return;
-  ui.lbLoading = true;
-  if (ui.screen === 'ranks') renderRanks();
-  const build = getActiveSlotBuild();
-  await syncMyBladerProfile(state.profile, build, buildAutoName(build));
-  ui.leaderboard = await fetchGlobalLeaderboard(30);
+function checkOfflineRankOvertake(rows, { allowModal = true } = {}) {
+  if (!Array.isArray(rows) || !rows.length) return;
   const creds = getOnlineCreds();
-  const idx = ui.leaderboard.findIndex((r) => r.id === creds.bladerId);
-  if (idx >= 0) {
-    creds.rankPos = idx + 1;
-    creds.elo = ui.leaderboard[idx].elo;
-    creds.wins = ui.leaderboard[idx].wins;
-    creds.losses = ui.leaderboard[idx].losses;
+  if (!creds.bladerId) return;
+  const idx = rows.findIndex((r) => r.id === creds.bladerId);
+  if (idx < 0) return;
+
+  const curRank = idx + 1;
+  const prevRank = Number.isFinite(creds.lastSeenRankPos)
+    ? creds.lastSeenRankPos
+    : (Number.isFinite(state.lastSeenRankPos) ? state.lastSeenRankPos : null);
+
+  creds.rankPos = curRank;
+  creds.elo = rows[idx].elo;
+  creds.wins = rows[idx].wins;
+  creds.losses = rows[idx].losses;
+  creds.lastSeenRankPos = curRank;
+  saveOnlineCreds(creds);
+  if (state.lastSeenRankPos !== curRank) {
+    state.lastSeenRankPos = curRank;
+    saveState(state);
   }
+
+  if (allowModal && !ui.overtakeChecked && prevRank && curRank > prevRank && !ui.battling && dom.modalBackdrop.classList.contains('hidden')) {
+    ui.overtakeChecked = true;
+    const sliceStart = Math.max(0, prevRank - 1);
+    let overtakers = rows.slice(sliceStart, curRank - 1).filter((r) => r.id !== creds.bladerId).slice(0, 3);
+    if (!overtakers.length && rows[curRank - 2]) overtakers = [rows[curRank - 2]];
+    if (overtakers.length) openRankOvertakenModal(prevRank, curRank, overtakers);
+  }
+}
+
+function openRankOvertakenModal(prevRank, curRank, overtakers) {
+  const idLang = state.settings.lang === 'id';
+  const topTarget = overtakers[0];
+  const namesHtml = overtakers.map((o) => `
+    <div class="lb-row" style="border-color:rgba(255,74,61,0.45)">
+      <div class="lb-rank top">#${ui.leaderboard.findIndex((r) => r.id === o.id) + 1 || prevRank}</div>
+      <div style="flex:1;min-width:0">
+        <div style="font-weight:700;font-size:13px">#${o.number || '07'} ${o.name} <span style="font-size:11px;color:var(--soft)">· ${o.city || 'Global'}</span></div>
+        <div style="font-size:11px;color:var(--soft)">${o.best_combo || 'Beyblade X'} · ${o.wins}W–${o.losses}L</div>
+      </div>
+      <div class="lb-elo">${o.elo}<small style="display:block;font-size:10px;color:var(--soft);font-style:normal">ELO</small></div>
+    </div>
+  `).join('');
+
+  openModal(idLang ? `RANK KAMU TERSALIP! (#${prevRank} → #${curRank})` : `YOU WERE OVERTAKEN! (#${prevRank} → #${curRank})`, `
+    <p style="margin:0;font-size:13px;color:var(--soft);line-height:1.45">
+      <strong style="color:var(--text)">${idLang ? 'Rank kamu tersalip oleh:' : 'Your rank was overtaken by:'}</strong>
+    </p>
+    <div style="display:flex;flex-direction:column;gap:6px">${namesHtml}</div>
+    <div style="display:flex;flex-direction:column;gap:8px;margin-top:4px">
+      ${topTarget ? `<button type="button" class="cta" id="btn-revenge-match"><span>${idLang ? `TANTANG BALIK #${topTarget.number || '07'} ${topTarget.name}` : `REVENGE MATCH VS ${topTarget.name}`}</span>${iconSvg('swords', 20)}</button>` : ''}
+      <button type="button" class="sub-btn" id="btn-overtake-close">${idLang ? 'Tutup' : 'Dismiss'}</button>
+    </div>
+  `);
+  const revBtn = document.getElementById('btn-revenge-match');
+  if (revBtn && topTarget) {
+    revBtn.onclick = () => {
+      sfx.playClick();
+      closeModal();
+      startRankedMatchAgainst(topTarget);
+    };
+  }
+  const clBtn = document.getElementById('btn-overtake-close');
+  if (clBtn) clBtn.onclick = () => closeModal();
+}
+
+function startRankedMatchAgainst(row) {
+  const opp = buildRemoteRivalFromRow(row);
+  if (!opp) return;
+  const build = getActiveSlotBuild();
+  ui.matchContext = {
+    mode: 'ranked_online',
+    stadiumId: ui.selectedStadium,
+    rival: opp,
+    targetScore: 4,
+    p1Score: 0,
+    p2Score: 0,
+    round: 1,
+    playerBuild: JSON.parse(JSON.stringify(build)),
+    cupId: null,
+    bracket: null,
+    bracketStage: 0,
+    weekly: false,
+    isDeck3v3: false,
+    isLocal2P: false,
+    isOnlineRanked: true,
+    onlineMode: 'ranked_ghost',
+  };
+  launchRound();
+}
+
+async function refreshOnlineLeaderboard({ force = false, checkOvertake = false } = {}) {
+  if (!isOnlineConfigured()) return;
+  if (_pendingRankedSubmit) {
+    try { await _pendingRankedSubmit; } catch {}
+  }
+  ui.lbLoading = !ui.leaderboard.length;
+  if (ui.screen === 'ranks') renderRanks();
+  ui.leaderboard = await fetchGlobalLeaderboard(30, { force });
+  checkOfflineRankOvertake(ui.leaderboard, { allowModal: checkOvertake });
   ui.lbLoading = false;
   if (ui.screen === 'ranks') renderRanks();
 }
@@ -1636,8 +1799,9 @@ function renderRanks() {
       ? `<div style="display:flex;flex-direction:column;gap:6px">
           ${ui.leaderboard.slice(0, 15).map((row, idx) => {
             const isMe = row.id === creds.bladerId;
+            const isFlash = row.id === ui.lastLiveRowId;
             return `
-              <div class="lb-row ${isMe ? 'me' : ''}">
+              <div class="lb-row ${isMe ? 'me' : ''} ${isFlash ? 'flash-live' : ''}">
                 <div class="lb-rank ${idx < 3 ? 'top' : ''}">#${idx + 1}</div>
                 <div style="flex:1;min-width:0">
                   <div style="font-weight:700;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">#${row.number} ${row.name} <span style="font-size:11px;color:var(--soft);font-weight:500">· ${row.city}</span></div>
@@ -1680,7 +1844,7 @@ function renderRanks() {
     </div>
     <div class="panel-scroll">
       <div class="panel-section">
-        <div class="section-label"><span>GLOBAL RANKED LEADERBOARD</span><span>LIVE ELO</span></div>
+        <div class="section-label"><span>GLOBAL RANKED LEADERBOARD</span><span class="live-pill ${ui.lbLive ? 'on' : ''}"><i></i>${ui.lbLive ? 'LIVE' : 'ELO'}</span></div>
         ${lbHtml}
       </div>
       <div class="panel-section">
@@ -1720,7 +1884,7 @@ function renderRanks() {
     ${creditBarHtml()}
   `;
   const refBtn = document.getElementById('btn-lb-refresh');
-  if (refBtn) refBtn.onclick = () => refreshOnlineLeaderboard();
+  if (refBtn) refBtn.onclick = () => refreshOnlineLeaderboard({ force: true });
   bindMobileDrawer();
 }
 
@@ -1862,6 +2026,8 @@ function startMatchFromSetup() {
 }
 
 function launchRound() {
+  detachLeaderboardLive();
+  ui.fabOpen = false;
   const ctx = ui.matchContext;
   // Cycle 3-on-3 Official Deck Beys each round!
   if (ctx.isDeck3v3 && ctx.playerDeck && ctx.rivalDeck) {
@@ -2602,10 +2768,11 @@ function finalizeRoundAndShowModal() {
       });
       state.history = state.history.slice(0, 20);
 
-      // Submit Online Ranked Match ELO cleanly to Supabase!
+      // Submit Online Ranked Match ELO cleanly to Supabase + zero-DB-load Realtime Broadcast!
       if (ctx.isOnlineRanked && isOnlineConfigured()) {
         ctx.lastEloResult = null;
-        submitRankedMatchResult({
+        const activeCombo = buildAutoName(ctx.playerBuild);
+        _pendingRankedSubmit = submitRankedMatchResult({
           opponentId: ctx.rival?.onlineId || null,
           opponentName: ctx.rival?.name || 'RIVAL',
           opponentElo: ctx.rival?.elo || 1000,
@@ -2616,8 +2783,26 @@ function finalizeRoundAndShowModal() {
           winner: playerWon ? 1 : 2,
           finishType: sim.finishType,
         }).then((res) => {
+          _pendingRankedSubmit = null;
           if (res) {
             ctx.lastEloResult = res;
+            const creds = getOnlineCreds();
+            const liveRow = {
+              id: creds.bladerId,
+              name: state.profile.name,
+              number: state.profile.number,
+              city: state.profile.city,
+              elo: res.elo,
+              wins: res.wins,
+              losses: res.losses,
+              best_combo: activeCombo,
+            };
+            ui.leaderboard = patchLeaderboardRows(ui.leaderboard, liveRow);
+            ui.lastLiveRowId = creds.bladerId;
+            state.lastSeenRankPos = res.rank_pos;
+            saveState(state);
+            broadcastLeaderboardUpdate(liveRow);
+            if (ui.screen === 'ranks') renderRanks();
             const badge = document.getElementById('res-elo-badge');
             if (badge) {
               const sign = res.elo_delta >= 0 ? '+' : '';
@@ -2684,7 +2869,7 @@ function showRoundResultModal() {
     <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px">
       <span class="status-chip ${sim.winner === 1 ? 'fitted' : ''}">${finTitle} ${sim.points > 0 ? `+${sim.points} PTS` : ''}</span>
       ${ctx.isOnlineRanked && matchOver ? `<span class="status-chip" id="res-elo-badge" style="font-weight:800;color:var(--cyan)">SYNCING ELO...</span>` : ''}
-      ${ctx.lastEarnedCredits ? `<span class="price-tag">+${ctx.lastEarnedCredits} CR ${ctx.lastEarnedPoints ? `· +${ctx.lastEarnedPoints} RANK PTS` : ''}</span>` : ''}
+      ${ctx.lastEarnedCredits ? `<span class="price-tag">+${ctx.lastEarnedCredits} CR ${ctx.lastEarnedPoints ? `· +${ctx.lastEarnedPoints} SEASON PTS` : ''}</span>` : ''}
     </div>
     <div class="result-grid${sim.stats.p1SpinStolen > 0 ? ' four' : ''}">
       <div class="result-stat"><span>DURATION</span><strong>${sim.duration}s</strong></div>
@@ -3379,9 +3564,10 @@ function openProfileModal(focusRestore = false) {
         }
         applyCloudLoginPayload(res.data);
         closeModal();
+        ui.overtakeChecked = false;
         scene.setGarageBey(getActiveSlotBuild(), state.profile.number);
         render();
-        refreshOnlineLeaderboard();
+        refreshOnlineLeaderboard({ force: true, checkOvertake: true });
       };
     }
   };
@@ -3497,12 +3683,16 @@ if (!state.onboarded) {
   openStarterOnboardingModal();
 }
 
-// Auto-sync Online Ranked Blader profile + support ?room=XXXXXX Live PvP deep-links!
+// Auto-sync Online Ranked Blader profile + check offline rank overtake + support ?room=XXXXXX deep-links!
 if (isOnlineConfigured()) {
   if (state.onboarded) {
     const b0 = getActiveSlotBuild();
     syncMyBladerProfile(state.profile, b0, buildAutoName(b0), state).then(() => {
-      fetchGlobalLeaderboard(30).then((rows) => { ui.leaderboard = rows; });
+      fetchGlobalLeaderboard(30).then((rows) => {
+        ui.leaderboard = rows;
+        checkOfflineRankOvertake(rows, { allowModal: true });
+        if (ui.screen === 'ranks') renderRanks();
+      });
     });
   } else {
     fetchGlobalLeaderboard(30).then((rows) => { ui.leaderboard = rows; });

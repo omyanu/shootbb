@@ -548,6 +548,9 @@ h1.hero-title.long {
   gap: 8px;
 }
 
+.fab-toggle { display: none; }
+.viewtools-items { display: contents; }
+
 .outline-btn {
   height: 44px;
   padding: 0 16px;
@@ -1720,11 +1723,45 @@ h1.hero-title.long {
   .can .meter { display: none; }
   .spec-strip, .advisory, #bottom-left { display: none; }
 
-  #viewtools { right: 10px; bottom: calc(44dvh + 10px); gap: 6px; transition: bottom 0.22s ease; }
+  #viewtools { right: 12px; bottom: calc(44dvh + 12px); gap: 8px; transition: bottom 0.22s ease; align-items: flex-end; }
   body[data-drawer="min"] #viewtools { bottom: 60px; }
   body[data-drawer="open"] #viewtools { opacity: 0; pointer-events: none; }
-  .outline-btn { width: 38px; height: 38px; padding: 0; justify-content: center; }
-  .outline-btn span { display: none; }
+  .viewtools-items {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 6px;
+    opacity: 0;
+    pointer-events: none;
+    transform: translateY(10px) scale(0.92);
+    transform-origin: bottom right;
+    transition: opacity 0.18s ease, transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  #viewtools.fab-open .viewtools-items {
+    opacity: 1;
+    pointer-events: auto;
+    transform: translateY(0) scale(1);
+  }
+  .fab-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 46px;
+    height: 46px;
+    border-radius: 50%;
+    background: var(--yellow);
+    color: var(--ink);
+    border: 2px solid #0a0d16;
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.55);
+    transition: transform 0.18s ease, background 0.18s ease;
+  }
+  .fab-toggle.open {
+    background: var(--lift);
+    color: var(--yellow);
+    border-color: var(--yellow);
+  }
+  .outline-btn { height: 36px; padding: 0 11px; font-size: 12px; background: #0f1523f0; }
+  .outline-btn span { display: inline; }
   .cam-group button { width: 34px; height: 34px; }
 
   /* Mobile Bottom Swipe Drawer + Non-Sticky Action HUD & Footer Credit! */
@@ -2111,6 +2148,43 @@ h1.hero-title.long {
 }
 
 .cam-mobile-only { display: none; }
+
+.live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: var(--soft);
+}
+.live-pill i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--soft);
+}
+.live-pill.on {
+  color: var(--good);
+}
+.live-pill.on i {
+  background: var(--good);
+  box-shadow: 0 0 8px var(--good);
+  animation: livePulse 1.6s infinite;
+}
+
+@keyframes livePulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.8); }
+}
+
+@keyframes lbFlash {
+  0% { background: rgba(52, 211, 153, 0.34); border-color: var(--good); }
+  100% { background: #0d1322; border-color: var(--line); }
+}
+.lb-row.flash-live {
+  animation: lbFlash 1.6s ease-out;
+}
 
 @media (max-width: 1200px) and (min-width: 861px) {
   .slot-card { min-width: 132px; padding: 8px 10px; }
