@@ -1602,9 +1602,29 @@ h1.hero-title.long {
 
   .cta { min-height: 56px; font-size: 23px; }
 
-  .telemetry-cell { width: 150px; padding: 8px 10px; }
-  .telemetry-cell .t-val { font-size: 36px; }
-  .replay-bar { min-width: 310px; }
+  .telemetry-cell { width: 128px; padding: 6px 8px; }
+  .telemetry-cell .t-lbl { font-size: 9px; }
+  .telemetry-cell .t-val { font-size: 28px; }
+  .replay-bar { min-width: 290px; padding: 6px 10px; }
+
+  /* Ultra-compact Mobile In-Game Battle HUD so the 3D stadium stays wide open! */
+  body.battling #heading { top: 8px; left: 8px; right: auto; }
+  body.battling #battle-tools { top: 8px; right: 8px; gap: 4px; }
+  body.battling #bottom-center { bottom: 10px; gap: 6px; }
+  .score-card { min-width: 148px; max-width: 176px; padding: 6px 8px; }
+  .score-top { margin-bottom: 4px; }
+  .score-round { font-size: 11px; }
+  .score-nums { font-size: 20px; }
+  .burst-rows { gap: 4px; }
+  .burst-row-head { font-size: 10px; margin-bottom: 2px; }
+  .burst-row-head span:first-child { max-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .burst-bar { height: 4px; }
+  .cam-desktop-only { display: none !important; }
+  .cam-mobile-only { display: inline-flex !important; }
+  .race-tool-btn { height: 34px; padding: 0 9px; font-size: 11px; }
+  .finish-banner { top: 18%; padding: 10px 26px; font-size: 32px; }
+  .countdown { font-size: 74px; }
+  .ripcord-overlay { bottom: 78px; padding: 12px 14px; }
 
   .kit-grid { grid-template-columns: 1fr; }
 
@@ -1842,6 +1862,13 @@ h1.hero-title.long {
   font-weight: 800;
   letter-spacing: 0.16em;
   color: var(--yellow);
+}
+
+.cam-mobile-only { display: none; }
+
+@media (max-width: 1200px) and (min-width: 861px) {
+  .slot-card { min-width: 132px; padding: 8px 10px; }
+  .outline-btn { height: 36px; padding: 0 10px; font-size: 12px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

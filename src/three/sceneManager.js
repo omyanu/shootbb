@@ -422,7 +422,8 @@ export class SceneManager {
       mesh.userData.setSpinGlow(stData.rpm);
 
       if (stData.burstTime >= 0) {
-        mesh.userData.setBurstVisual(Math.max(0, frame.t - stData.burstTime));
+        mesh.rotation.set(0, 0, 0);
+        mesh.userData.setBurstVisual(Math.max(0, frame.t - stData.burstTime), stData.burstAngle || 0, stData.spin || 0);
       } else {
         mesh.userData.setBurstVisual(-1);
         mesh.userData.setBurstStress?.(stData.burstPct || 0);

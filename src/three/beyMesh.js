@@ -1833,7 +1833,7 @@ export function buildBeybladeMesh(build, playerNumber = '01') {
       bladeGroup.position.y = bladeGroup.userData.baseY + stress * 0.014;
       chipGroup.position.y = chipGroup.userData.baseY + stress * 0.014;
     },
-    setBurstVisual(elapsedSinceBurst) {
+    setBurstVisual(elapsedSinceBurst, impactAngle = 0, lockedSpinY = 0) {
       if (elapsedSinceBurst < 0) {
         bitGroup.position.set(0, bitGroup.userData.baseY, 0);
         bitGroup.rotation.set(0, 0, 0);
@@ -1845,18 +1845,52 @@ export function buildBeybladeMesh(build, playerNumber = '01') {
         chipGroup.rotation.set(0, 0, 0);
         return;
       }
-      const t = Math.min(0.9, elapsedSinceBurst);
-      const pop = Math.max(0, 0.36 * t - 0.55 * t * t);
-      bladeGroup.position.set(t * 0.62, bladeGroup.userData.baseY + pop * 1.6, t * 0.32);
-      bladeGroup.rotation.set(t * 7.5, t * 4, t * 5.2);
-      chipGroup.position.set(t * 0.62, chipGroup.userData.baseY + pop * 1.9, t * 0.32);
-      chipGroup.rotation.set(t * 7.5, t * 4, t * 5.2);
+      // Realistic ballistic shatter: straight world-space ejection vectors + gravity + 1 floor bounce + settle!
+      const t = Math.min(1.6, elapsedSinceBurst);
+      const ballistic = (y0, vy0, floorY, rest = 0.34) => {
+        const g = 9.8;
+        const yFree = y0 + vy0 * t - 0.5 * g * t * t;
+        if (yFree >= floorY) return { y: yFree, spinFrac: 1.0 };
+        const disc = vy0 * vy0 + 2 * g * Math.max(0, y0 - floorY);
+        const t1 = (vy0 + Math.sqrt(disc)) / g;
+        const vy1 = Math.sqrt(disc) * rest;
+        const dt1 = Math.max(0, t - t1);
+        const yB = floorY + vy1 * dt1 - 0.5 * g * dt1 * dt1;
+        if (yB >= floorY) return { y: yB, spinFrac: 0.48 };
+        return { y: floorY, spinFrac: 0.0 };
+      };
+      // Exponential floor-friction slide so pieces burst out fast then settle naturally inside the bowl
+      const slide = (speed, drag = 2.6) => (speed * (1 - Math.exp(-drag * t))) / drag;
+      // Convert world impact angle into spinGroup's local XZ frame (spinGroup is frozen at burst!)
+      const localBase = -impactAngle - lockedSpinY;
 
-      ratchetGroup.position.set(-t * 0.52, ratchetGroup.userData.baseY + pop * 1.1, -t * 0.38);
-      ratchetGroup.rotation.set(-t * 8.2, t * 3, -t * 6.4);
+      // 1. Heavy Die-Cast Blade + Gear Chip: pops upward along knockback vector, flips once, settles flat!
+      const bDir = localBase + 0.14;
+      const bDist = slide(1.65, 2.3);
+      const bArc = ballistic(bladeGroup.userData.baseY, 2.15, 0.032, 0.32);
+      const bTilt = bArc.spinFrac > 0 ? Math.sin(t * 7.2) * 0.65 * bArc.spinFrac : 0;
+      const bx = Math.cos(bDir) * bDist;
+      const bz = Math.sin(bDir) * bDist;
+      bladeGroup.position.set(bx, bArc.y, bz);
+      bladeGroup.rotation.set(bTilt, t * 4.5 * bArc.spinFrac, bTilt * 0.7);
+      chipGroup.position.set(bx, bArc.y + 0.076, bz);
+      chipGroup.rotation.set(bTilt, t * 4.5 * bArc.spinFrac, bTilt * 0.7);
 
-      bitGroup.position.set(t * 0.2, bitGroup.userData.baseY + pop * 0.4, -t * 0.58);
-      bitGroup.rotation.set(t * 11, 0, t * 9);
+      // 2. 2-Piece Ratchet: ejects ~118° tangentially from centrifugal force, tumbles & settles!
+      const rDir = localBase + 2.06;
+      const rDist = slide(1.45, 2.5);
+      const rArc = ballistic(ratchetGroup.userData.baseY, 1.55, 0.024, 0.36);
+      const rTilt = rArc.spinFrac > 0 ? Math.cos(t * 9.5) * 0.9 * rArc.spinFrac : 0;
+      ratchetGroup.position.set(Math.cos(rDir) * rDist, rArc.y, Math.sin(rDir) * rDist);
+      ratchetGroup.rotation.set(rTilt, -t * 7.0 * rArc.spinFrac, rTilt * 0.8);
+
+      // 3. Performance Bit: kicks out opposite tangential axis (-122°), skips low, and tips sideways onto the bowl floor!
+      const bitDir = localBase - 2.13;
+      const bitDist = slide(1.85, 2.1);
+      const bitArc = ballistic(bitGroup.userData.baseY, 1.05, 0.036, 0.40);
+      const tipSide = Math.min(Math.PI / 2, t * 4.8);
+      bitGroup.position.set(Math.cos(bitDir) * bitDist, bitArc.y, Math.sin(bitDir) * bitDist);
+      bitGroup.rotation.set(0, bitDir, tipSide);
     },
     dispose() {
       chipTex.dispose();

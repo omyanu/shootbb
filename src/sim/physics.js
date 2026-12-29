@@ -92,6 +92,7 @@ function createBeyBody(build, side, stadium, rng, launchBonus = 1.0) {
     finishState: null, // 'burst' | 'over' | 'xtreme' | 'spin'
     // Burst explosion shards state (for 3D animation after burst)
     burstTime: -1,
+    burstAngle: 0,
   };
 }
 
@@ -152,13 +153,16 @@ export function simulateBattle({
     // 1. Update each active Beyblade
     for (const b of beys) {
       if (!b.alive) {
-        // Coast out slowly after KO/burst so replay animation looks physical
+        // Coast out slowly after KO/burst; freeze spinAngle on Burst so flying pieces never orbit in circles!
         b.x += b.vx * DT;
         b.z += b.vz * DT;
-        b.vx *= 1 - 3.5 * DT;
-        b.vz *= 1 - 3.5 * DT;
-        b.omega = Math.max(0, b.omega - 120 * DT);
-        b.spinAngle += b.spinDir * b.omega * DT;
+        const drag = b.finishState === 'burst' ? 6.5 : 3.5;
+        b.vx *= Math.max(0, 1 - drag * DT);
+        b.vz *= Math.max(0, 1 - drag * DT);
+        b.omega = Math.max(0, b.omega - (b.finishState === 'burst' ? 1400 : 120) * DT);
+        if (b.finishState !== 'burst') {
+          b.spinAngle += b.spinDir * b.omega * DT;
+        }
         continue;
       }
 
@@ -483,11 +487,13 @@ export function simulateBattle({
             p2.alive = false;
             p2.finishState = 'burst';
             p2.burstTime = t;
+            p2.burstAngle = Math.atan2(p2.vz, p2.vx);
             events.push({ t, type: 'burst', x: p2.x, z: p2.z, intensity: 2.4, side: p2.side });
           } else if (p1.burstDamage >= p1.burstThreshold) {
             p1.alive = false;
             p1.finishState = 'burst';
             p1.burstTime = t;
+            p1.burstAngle = Math.atan2(p1.vz, p1.vx);
             events.push({ t, type: 'burst', x: p1.x, z: p1.z, intensity: 2.4, side: p1.side });
           }
         }
@@ -521,8 +527,8 @@ export function simulateBattle({
       }
     } else {
       extraAfterEnd += DT;
-      // Record 0.85 s of aftermath so burst/KO slow-mo plays out cleanly
-      if (extraAfterEnd >= 0.85) break;
+      // Record 1.15 s aftermath on burst (0.85 s otherwise) so ballistic bounce & settle play out cleanly
+      if (extraAfterEnd >= (finishType === 'burst' ? 1.15 : 0.85)) break;
     }
 
     // 4. Record 60 FPS keyframe for deterministic playback & replay scrubbing
@@ -533,13 +539,13 @@ export function simulateBattle({
           x: p1.x, z: p1.z, spin: p1.spinAngle, rpm: Math.round((p1.omega * 60) / (Math.PI * 2)),
           tx: p1.tiltX, tz: p1.tiltZ, onRail: p1.onRail,
           burstPct: Math.min(100, Math.round((p1.burstDamage / p1.burstThreshold) * 100)),
-          alive: p1.alive, state: p1.finishState, burstTime: p1.burstTime,
+          alive: p1.alive, state: p1.finishState, burstTime: p1.burstTime, burstAngle: p1.burstAngle,
         },
         p2: p2 ? {
           x: p2.x, z: p2.z, spin: p2.spinAngle, rpm: Math.round((p2.omega * 60) / (Math.PI * 2)),
           tx: p2.tiltX, tz: p2.tiltZ, onRail: p2.onRail,
           burstPct: Math.min(100, Math.round((p2.burstDamage / p2.burstThreshold) * 100)),
-          alive: p2.alive, state: p2.finishState, burstTime: p2.burstTime,
+          alive: p2.alive, state: p2.finishState, burstTime: p2.burstTime, burstAngle: p2.burstAngle,
         } : null,
       });
     }

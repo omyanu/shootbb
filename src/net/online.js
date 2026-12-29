@@ -37,7 +37,7 @@ export function getOnlineCreds() {
       }
     }
   } catch {}
-  const fresh = { bladerId: null, secret: makeDeviceSecret(), elo: 1000, wins: 0, losses: 0, winStreak: 0, rankPos: null };
+  const fresh = { bladerId: null, secret: makeDeviceSecret(), syncCode: null, hasPin: false, elo: 1000, wins: 0, losses: 0, winStreak: 0, rankPos: null };
   saveOnlineCreds(fresh);
   return fresh;
 }
@@ -84,7 +84,7 @@ export function hydrateRemoteBuild(rawBuild) {
   };
 }
 
-export async function syncMyBladerProfile(profile, activeBuild, bestCombo) {
+export async function syncMyBladerProfile(profile, activeBuild, bestCombo, saveStateObj = null, pin = null) {
   if (!supabase) return null;
   const creds = getOnlineCreds();
   const payloadBuild = {
@@ -100,7 +100,25 @@ export async function syncMyBladerProfile(profile, activeBuild, bestCombo) {
     paint: activeBuild.paint || {},
   };
 
-  const { data, error } = await supabase.rpc('register_or_update_blader', {
+  // Compact cloud save snapshot (credits, owned parts, 3 slots, cups, stats, profile)
+  const cloudSave = saveStateObj ? {
+    profile: saveStateObj.profile,
+    credits: saveStateObj.credits,
+    seasonPoints: saveStateObj.seasonPoints,
+    activeSlot: saveStateObj.activeSlot,
+    slots: saveStateObj.slots,
+    owned: saveStateObj.owned,
+    savedSetups: saveStateObj.savedSetups || [],
+    cupsWon: saveStateObj.cupsWon || [],
+    rivalsBeaten: saveStateObj.rivalsBeaten || [],
+    h2h: saveStateObj.h2h || {},
+    weeklyCleared: Boolean(saveStateObj.weeklyCleared),
+    stats: saveStateObj.stats,
+    records: saveStateObj.records || {},
+    history: (saveStateObj.history || []).slice(0, 15),
+  } : null;
+
+  const { data, error } = await supabase.rpc('sync_blader_cloud', {
     p_id: creds.bladerId,
     p_secret: creds.secret,
     p_name: profile.name || 'BLADER',
@@ -108,10 +126,12 @@ export async function syncMyBladerProfile(profile, activeBuild, bestCombo) {
     p_city: profile.city || 'Jakarta',
     p_best_combo: bestCombo || 'Dran Sword 3-60F',
     p_active_build: payloadBuild,
+    p_save_data: cloudSave,
+    p_pin: pin && pin.trim().length >= 4 ? pin.trim() : null,
   });
 
   if (error || !data) {
-    console.warn('[online] sync profile failed:', error?.message);
+    console.warn('[online] cloud sync failed:', error?.message);
     return null;
   }
 
@@ -120,8 +140,35 @@ export async function syncMyBladerProfile(profile, activeBuild, bestCombo) {
   creds.wins = data.wins;
   creds.losses = data.losses;
   creds.winStreak = data.win_streak;
+  if (data.sync_code) creds.syncCode = data.sync_code;
+  if (typeof data.has_pin === 'boolean') creds.hasPin = data.has_pin;
   saveOnlineCreds(creds);
   return data;
+}
+
+export async function loginBladerCloud({ syncCode = null, name = null, pin = null }) {
+  if (!supabase) return { error: 'Server cloud belum terkonfigurasi.' };
+  const creds = getOnlineCreds();
+  const { data, error } = await supabase.rpc('login_blader_cloud', {
+    p_new_secret: creds.secret,
+    p_sync_code: syncCode && syncCode.trim() ? syncCode.trim().toUpperCase() : null,
+    p_name: name && name.trim() ? name.trim() : null,
+    p_pin: pin && pin.trim() ? pin.trim() : null,
+  });
+
+  if (error || !data) {
+    return { error: error?.message || 'Gagal login akun cloud.' };
+  }
+
+  creds.bladerId = data.id;
+  creds.elo = data.elo;
+  creds.wins = data.wins;
+  creds.losses = data.losses;
+  creds.winStreak = data.win_streak;
+  creds.syncCode = data.sync_code || creds.syncCode;
+  creds.hasPin = Boolean(pin || creds.hasPin);
+  saveOnlineCreds(creds);
+  return { data };
 }
 
 export async function fetchGlobalLeaderboard(limit = 30) {

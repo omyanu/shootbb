@@ -18,7 +18,7 @@ import { WORLD_SCALE } from './three/beyMesh.js';
 import { sfx } from './audio/sfx.js';
 import {
   isOnlineConfigured, getOnlineCreds, getEloTier,
-  syncMyBladerProfile, fetchGlobalLeaderboard, findRankedGhostOpponent,
+  syncMyBladerProfile, loginBladerCloud, fetchGlobalLeaderboard, findRankedGhostOpponent,
   submitRankedMatchResult, generateRoomCode, hydrateRemoteBuild, LivePvpSession,
 } from './net/online.js';
 
@@ -28,6 +28,45 @@ function haptic(pattern) {
       navigator.vibrate(pattern);
     }
   } catch {}
+}
+
+let cloudSyncTimer = null;
+function scheduleCloudSave() {
+  if (!isOnlineConfigured() || !state.onboarded) return;
+  if (cloudSyncTimer) clearTimeout(cloudSyncTimer);
+  cloudSyncTimer = setTimeout(() => {
+    const b = getActiveSlotBuild();
+    syncMyBladerProfile(state.profile, b, buildAutoName(b), state).catch(() => {});
+  }, 2200);
+}
+
+function applyCloudLoginPayload(data) {
+  if (!data) return;
+  if (data.save_data && typeof data.save_data === 'object') {
+    const sd = data.save_data;
+    if (sd.profile) state.profile = { ...state.profile, ...sd.profile };
+    if (typeof sd.credits === 'number') state.credits = sd.credits;
+    if (typeof sd.seasonPoints === 'number') state.seasonPoints = sd.seasonPoints;
+    if (typeof sd.activeSlot === 'number') state.activeSlot = sd.activeSlot;
+    if (Array.isArray(sd.slots) && sd.slots[0]) state.slots = sd.slots;
+    if (sd.owned) state.owned = { ...state.owned, ...sd.owned };
+    if (Array.isArray(sd.savedSetups)) state.savedSetups = sd.savedSetups;
+    if (Array.isArray(sd.cupsWon)) state.cupsWon = sd.cupsWon;
+    if (Array.isArray(sd.rivalsBeaten)) state.rivalsBeaten = sd.rivalsBeaten;
+    if (sd.h2h) state.h2h = sd.h2h;
+    if (typeof sd.weeklyCleared === 'boolean') state.weeklyCleared = sd.weeklyCleared;
+    if (sd.stats) state.stats = { ...state.stats, ...sd.stats };
+    if (sd.records) state.records = sd.records;
+    if (Array.isArray(sd.history)) state.history = sd.history;
+  } else if (data.active_build) {
+    state.slots[0] = hydrateRemoteBuild(data.active_build);
+    state.activeSlot = 0;
+  }
+  state.profile.name = data.name || state.profile.name;
+  state.profile.number = data.number || state.profile.number;
+  state.profile.city = data.city || state.profile.city;
+  state.onboarded = true;
+  saveState(state);
 }
 
 // ============================================================================
@@ -2058,10 +2097,12 @@ function renderBattleHud() {
     </div>
   `;
 
-  // Top-Right Camera, Mute & Exit
+  // Top-Right Camera, Mute & Exit (4 buttons on desktop; 1 compact cycle button on mobile!)
   const cams = [['action', t('cam_action')], ['follow', t('cam_follow')], ['top', t('cam_top')], ['arena', t('cam_arena')]];
+  const activeCamObj = cams.find(([id]) => id === scene.battleCamMode) || cams[0];
   dom.battleTools.innerHTML = `
-    ${cams.map(([id, lbl]) => `<button type="button" class="race-tool-btn ${scene.battleCamMode === id ? 'on' : ''}" data-bcam="${id}">${lbl}</button>`).join('')}
+    ${cams.map(([id, lbl]) => `<button type="button" class="race-tool-btn cam-desktop-only ${scene.battleCamMode === id ? 'on' : ''}" data-bcam="${id}">${lbl}</button>`).join('')}
+    <button type="button" class="race-tool-btn cam-mobile-only on" id="bt-cam-cycle" aria-label="Switch camera">${iconSvg('camera', 15)}<span>${activeCamObj[1]}</span></button>
     <button type="button" class="race-tool-btn" id="bt-mute" aria-label="Mute audio">${iconSvg(state.settings.sound ? 'volumeOn' : 'volumeOff', 18)}</button>
     <button type="button" class="race-tool-btn" id="bt-exit" aria-label="Exit battle">${iconSvg('close', 18)}</button>
   `;
@@ -2071,6 +2112,15 @@ function renderBattleHud() {
       renderBattleHud();
     };
   });
+  const camCycle = document.getElementById('bt-cam-cycle');
+  if (camCycle) {
+    camCycle.onclick = () => {
+      const idx = cams.findIndex(([id]) => id === scene.battleCamMode);
+      const next = cams[(idx + 1) % cams.length][0];
+      scene.setBattleCamera(next);
+      renderBattleHud();
+    };
+  }
   document.getElementById('bt-mute').onclick = () => {
     state.settings.sound = !state.settings.sound;
     sfx.setEnabled(state.settings.sound);
@@ -2412,6 +2462,7 @@ function finalizeRoundAndShowModal() {
   ctx.lastEarnedCredits = earnedCredits;
   ctx.lastEarnedPoints = earnedPoints;
   saveState(state);
+  scheduleCloudSave();
   syncHeader();
   renderBattleHud();
   showRoundResultModal();
@@ -2496,11 +2547,16 @@ function showRoundResultModal() {
       slot.name = buildAutoName(slot);
       Object.assign(ctx.playerBuild, fix.patch);
       saveState(state);
+      scheduleCloudSave();
       syncHeader();
-      // Rematch immediately with the fix!
-      ctx.p1Score = 0;
-      ctx.p2Score = 0;
-      ctx.round = 1;
+      // Keep current match score when mid-match; only reset 0-0 if match already ended!
+      if (matchOver) {
+        ctx.p1Score = 0;
+        ctx.p2Score = 0;
+        ctx.round = 1;
+      } else {
+        ctx.round += 1;
+      }
       launchRound();
     };
   });
@@ -2652,6 +2708,7 @@ function openStarterOnboardingModal() {
           </button>`).join('')}
       </div>
       <button type="button" class="cta" id="ob-start"><span>${lang === 'id' ? 'MULAI DI GARAGE' : 'ENTER GARAGE'}</span>${iconSvg('chevronRight', 24)}</button>
+      ${isOnlineConfigured() ? `<button type="button" class="sub-btn" style="height:40px" id="ob-login">${iconSvg('user', 16)}<span>${lang === 'id' ? 'Sudah punya akun? Lanjut Login Cloud (Kode Sync / PIN)' : 'Returning player? Restore Cloud Account'}</span></button>` : ''}
     `, false);
 
     dom.modalBox.querySelectorAll('[data-pick-kit]').forEach((b) => {
@@ -2663,6 +2720,11 @@ function openStarterOnboardingModal() {
       };
     });
 
+    const obLogin = document.getElementById('ob-login');
+    if (obLogin) {
+      obLogin.onclick = () => openProfileModal(true);
+    }
+
     document.getElementById('ob-start').onclick = () => {
       sfx.playRipcord();
       state.profile.name = (document.getElementById('ob-name').value.trim() || 'BLADER').toUpperCase();
@@ -2671,8 +2733,10 @@ function openStarterOnboardingModal() {
       state.activeSlot = 0;
       state.onboarded = true;
       saveState(state);
+      const b0 = getActiveSlotBuild();
+      syncMyBladerProfile(state.profile, b0, buildAutoName(b0), state).catch(() => {});
       closeModal();
-      scene.setGarageBey(getActiveSlotBuild(), state.profile.number);
+      scene.setGarageBey(b0, state.profile.number);
       render();
     };
   };
@@ -3051,30 +3115,103 @@ function openCreditsModal() {
   `);
 }
 
-function openProfileModal() {
+function openProfileModal(focusRestore = false) {
   const tier = getRankTier(state.seasonPoints);
-  openModal('BLADER PROFILE', `
-    <div style="display:grid;grid-template-columns:1fr 90px;gap:10px">
-      <div><div class="section-label"><span>NAME</span></div><input class="input-field" id="pr-name" value="${state.profile.name}" maxlength="14" /></div>
-      <div><div class="section-label"><span>NUMBER</span></div><input class="input-field" id="pr-num" value="${state.profile.number}" maxlength="2" /></div>
-    </div>
-    <div><div class="section-label"><span>CITY</span></div><input class="input-field" id="pr-city" value="${state.profile.city}" maxlength="24" /></div>
-    <div class="result-grid">
-      <div class="result-stat"><span>RANK</span><strong style="color:${tier.color}">${tier.name}</strong></div>
-      <div class="result-stat"><span>WINS</span><strong>${state.stats.wins}</strong></div>
-      <div class="result-stat"><span>CUPS</span><strong>${state.cupsWon.length}/${CUPS.length}</strong></div>
-    </div>
-    <button type="button" class="cta" id="pr-save"><span>SAVE PROFILE</span>${iconSvg('check', 22)}</button>
-  `);
-  document.getElementById('pr-save').onclick = () => {
-    state.profile.name = (document.getElementById('pr-name').value.trim() || 'BLADER').toUpperCase();
-    state.profile.number = (document.getElementById('pr-num').value.replace(/\D/g, '') || '01').padStart(2, '0');
-    state.profile.city = document.getElementById('pr-city').value.trim() || 'Jakarta';
-    saveState(state);
-    closeModal();
-    scene.setGarageBey(getDisplayedGarageBuild(), state.profile.number);
-    render();
+  const creds = getOnlineCreds();
+  const idLang = state.settings.lang === 'id';
+
+  const drawProfile = (statusMsg = '', statusErr = false) => {
+    const curCreds = getOnlineCreds();
+    openModal('BLADER PROFILE & CLOUD SYNC', `
+      <div style="display:grid;grid-template-columns:1fr 90px;gap:10px">
+        <div><div class="section-label"><span>NAME</span></div><input class="input-field" id="pr-name" value="${state.profile.name}" maxlength="14" /></div>
+        <div><div class="section-label"><span>NUMBER</span></div><input class="input-field" id="pr-num" value="${state.profile.number}" maxlength="2" /></div>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+        <div><div class="section-label"><span>CITY</span></div><input class="input-field" id="pr-city" value="${state.profile.city}" maxlength="24" /></div>
+        <div><div class="section-label"><span>PIN CLOUD (4–8)</span></div><input class="input-field" id="pr-pin" type="password" placeholder="${curCreds.hasPin ? '•••• (Tersimpan)' : 'Opsional (4+ digit)'}" maxlength="12" /></div>
+      </div>
+      ${curCreds.syncCode ? `
+        <div class="pvp-room-box" style="flex-direction:row;align-items:center;justify-content:space-between">
+          <div>
+            <div style="font-size:10px;color:var(--soft);font-weight:700">${idLang ? 'KODE SYNC AKUN (UNTUK LOGIN DI DEVICE LAIN)' : 'ACCOUNT SYNC CODE (FOR OTHER DEVICES)'}</div>
+            <div class="pvp-code-badge" style="font-size:16px">${curCreds.syncCode}</div>
+          </div>
+          <button type="button" class="sub-btn" style="height:34px;padding:0 10px" id="pr-copy-sync">${iconSvg('share', 14)}<span>${idLang ? 'SALIN' : 'COPY'}</span></button>
+        </div>` : ''}
+      <div class="result-grid">
+        <div class="result-stat"><span>ELO</span><strong style="color:var(--cyan)">${curCreds.elo}</strong></div>
+        <div class="result-stat"><span>WINS</span><strong>${state.stats.wins}</strong></div>
+        <div class="result-stat"><span>CUPS</span><strong>${state.cupsWon.length}/${CUPS.length}</strong></div>
+      </div>
+      <button type="button" class="cta" id="pr-save"><span>${idLang ? 'SIMPAN & SYNC CLOUD' : 'SAVE & SYNC CLOUD'}</span>${iconSvg('check', 22)}</button>
+
+      ${isOnlineConfigured() ? `
+        <div class="pvp-room-box" style="margin-top:4px;border-color:${focusRestore ? 'var(--yellow)' : 'var(--line)'}">
+          <div class="section-label" style="margin:0"><span>${idLang ? 'LANJUT LOGIN DARI DEVICE LAIN' : 'CONTINUE LOGIN FROM ANOTHER DEVICE'}</span></div>
+          <div style="font-size:11px;color:var(--soft)">${idLang ? 'Masukkan Kode Sync (BB-XXXX-XXXX) ATAU Nama Blader + PIN Anda:' : 'Enter Sync Code (BB-XXXX-XXXX) OR your Blader Name + PIN:'}</div>
+          <input class="input-field" id="lg-code" placeholder="Kode Sync: BB-XXXX-XXXX" style="text-transform:uppercase" maxlength="16" />
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+            <input class="input-field" id="lg-name" placeholder="${idLang ? 'Atau Nama Blader' : 'Or Blader Name'}" maxlength="20" />
+            <input class="input-field" id="lg-pin" type="password" placeholder="PIN (4+)" maxlength="12" />
+          </div>
+          <button type="button" class="sub-btn" style="height:40px;border-color:var(--cyan);color:var(--cyan)" id="pr-login">${iconSvg('user', 15)}<span>${idLang ? 'MUAT AKUN CLOUD' : 'RESTORE CLOUD ACCOUNT'}</span></button>
+        </div>` : ''}
+      ${statusMsg ? `<p style="margin:0;font-size:12px;font-weight:700;color:${statusErr ? 'var(--red)' : 'var(--good)'}">${statusMsg}</p>` : ''}
+    `);
+
+    const cpBtn = document.getElementById('pr-copy-sync');
+    if (cpBtn && curCreds.syncCode) {
+      cpBtn.onclick = () => {
+        navigator.clipboard?.writeText(curCreds.syncCode).catch(() => {});
+        cpBtn.innerHTML = `${iconSvg('check', 14)}<span>OK</span>`;
+      };
+    }
+
+    document.getElementById('pr-save').onclick = async () => {
+      state.profile.name = (document.getElementById('pr-name').value.trim() || 'BLADER').toUpperCase();
+      state.profile.number = (document.getElementById('pr-num').value.replace(/\D/g, '') || '01').padStart(2, '0');
+      state.profile.city = document.getElementById('pr-city').value.trim() || 'Jakarta';
+      const pinVal = (document.getElementById('pr-pin')?.value || '').trim();
+      saveState(state);
+      scene.setGarageBey(getDisplayedGarageBuild(), state.profile.number);
+      render();
+      if (isOnlineConfigured()) {
+        const btn = document.getElementById('pr-save');
+        if (btn) btn.disabled = true;
+        const activeB = getActiveSlotBuild();
+        const synced = await syncMyBladerProfile(state.profile, activeB, buildAutoName(activeB), state, pinVal);
+        if (synced) {
+          drawProfile(idLang ? `Profil & progres tersimpan ke Cloud! Kode Sync: ${synced.sync_code}` : `Profile & progress synced! Sync Code: ${synced.sync_code}`, false);
+        } else {
+          drawProfile(idLang ? 'Tersimpan lokal (Cloud sedang offline).' : 'Saved locally (Cloud offline).', true);
+        }
+      } else {
+        closeModal();
+      }
+    };
+
+    const loginBtn = document.getElementById('pr-login');
+    if (loginBtn) {
+      loginBtn.onclick = async () => {
+        const syncCode = document.getElementById('lg-code')?.value || '';
+        const name = document.getElementById('lg-name')?.value || '';
+        const pin = document.getElementById('lg-pin')?.value || '';
+        loginBtn.disabled = true;
+        const res = await loginBladerCloud({ syncCode, name, pin });
+        if (res.error) {
+          drawProfile(res.error, true);
+          return;
+        }
+        applyCloudLoginPayload(res.data);
+        closeModal();
+        scene.setGarageBey(getActiveSlotBuild(), state.profile.number);
+        render();
+        refreshOnlineLeaderboard();
+      };
+    }
   };
+  drawProfile();
 }
 
 function openSettingsModal() {
@@ -3167,10 +3304,14 @@ if (!state.onboarded) {
 
 // Auto-sync Online Ranked Blader profile + support ?room=XXXXXX Live PvP deep-links!
 if (isOnlineConfigured()) {
-  const b0 = getActiveSlotBuild();
-  syncMyBladerProfile(state.profile, b0, buildAutoName(b0)).then(() => {
+  if (state.onboarded) {
+    const b0 = getActiveSlotBuild();
+    syncMyBladerProfile(state.profile, b0, buildAutoName(b0), state).then(() => {
+      fetchGlobalLeaderboard(30).then((rows) => { ui.leaderboard = rows; });
+    });
+  } else {
     fetchGlobalLeaderboard(30).then((rows) => { ui.leaderboard = rows; });
-  });
+  }
   const roomParam = new URLSearchParams(window.location.search).get('room');
   if (roomParam && roomParam.trim().length >= 4) {
     state.onboarded = true;
