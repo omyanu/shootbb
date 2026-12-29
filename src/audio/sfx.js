@@ -13,6 +13,7 @@ class BeyAudio {
     this.humBand = null;
     this.humGain = null;
     this.humToneGain = null;
+    this._lastClashAt = 0;
   }
 
   ensure() {
@@ -196,6 +197,9 @@ class BeyAudio {
     const ctx = this.ensure();
     if (!ctx) return;
     const now = ctx.currentTime;
+    // Prevent audio clipping on low-end mobile speakers during rapid multi-hit scrapes
+    if (now - this._lastClashAt < 0.035) return;
+    this._lastClashAt = now;
     const power = Math.min(2.4, Math.max(0.45, intensity));
     const heavy = power >= 1.35;
 

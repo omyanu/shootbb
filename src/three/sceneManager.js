@@ -453,14 +453,28 @@ export class SceneManager {
     if (this.scene.fog) this.scene.fog.density = 0.032;
   }
 
-  enterBattleMode(stadiumId, playerBuild, playerNum, rivalBuild, rivalNum, p2ArrowColor = 0xff4a3d, p1ArrowColor = 0xffd21a) {
-    this.mode = 'battle';
-    this.showroomGroup.visible = false;
-    if (this.garageBey) this.garageBey.visible = false;
-    if (this.garageMirror) this.garageMirror.visible = false;
+  _disposeObject3D(root) {
+    if (!root) return;
+    root.traverse((obj) => {
+      if (obj.geometry) obj.geometry.dispose();
+      if (obj.material) {
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        mats.forEach((m) => {
+          ['map', 'normalMap', 'roughnessMap', 'bumpMap', 'aoMap', 'emissiveMap'].forEach((k) => {
+            if (m[k] && typeof m[k].dispose === 'function') m[k].dispose();
+          });
+          m.dispose?.();
+        });
+      }
+    });
+  }
 
+  _mountStadium(stadiumId, fogDensity) {
     if (this.currentStadiumId !== stadiumId || !this.stadiumGroup) {
-      if (this.stadiumGroup) this.scene.remove(this.stadiumGroup);
+      if (this.stadiumGroup) {
+        this.scene.remove(this.stadiumGroup);
+        this._disposeObject3D(this.stadiumGroup);
+      }
       this.stadiumGroup = buildStadiumGroup(stadiumId);
       this.scene.add(this.stadiumGroup);
       this.currentStadiumId = stadiumId;
@@ -469,7 +483,16 @@ export class SceneManager {
     if (this.stadiumGroup.userData?.causticsDisc) {
       this.stadiumGroup.userData.causticsDisc.visible = this.resolvedQuality === 'high';
     }
-    if (this.scene.fog) this.scene.fog.density = 0.016;
+    if (this.scene.fog) this.scene.fog.density = fogDensity;
+  }
+
+  enterBattleMode(stadiumId, playerBuild, playerNum, rivalBuild, rivalNum, p2ArrowColor = 0xff4a3d, p1ArrowColor = 0xffd21a) {
+    this.mode = 'battle';
+    this.showroomGroup.visible = false;
+    if (this.garageBey) this.garageBey.visible = false;
+    if (this.garageMirror) this.garageMirror.visible = false;
+
+    this._mountStadium(stadiumId, 0.016);
 
     this._clearBattleBeys();
     this.clearTrails();
@@ -522,17 +545,7 @@ export class SceneManager {
     if (this.garageMirror) this.garageMirror.visible = false;
     this._clearBattleBeys();
     this.clearTrails();
-    if (this.currentStadiumId !== stadiumId || !this.stadiumGroup) {
-      if (this.stadiumGroup) this.scene.remove(this.stadiumGroup);
-      this.stadiumGroup = buildStadiumGroup(stadiumId);
-      this.scene.add(this.stadiumGroup);
-      this.currentStadiumId = stadiumId;
-    }
-    this.stadiumGroup.visible = true;
-    if (this.stadiumGroup.userData?.causticsDisc) {
-      this.stadiumGroup.userData.causticsDisc.visible = this.resolvedQuality === 'high';
-    }
-    if (this.scene.fog) this.scene.fog.density = 0.015;
+    this._mountStadium(stadiumId, 0.015);
   }
 
   _clearBattleBeys() {

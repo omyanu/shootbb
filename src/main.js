@@ -23,6 +23,8 @@ import {
   subscribeLeaderboardLive, broadcastLeaderboardUpdate, patchLeaderboardRows, buildRemoteRivalFromRow,
 } from './net/online.js';
 
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
 function haptic(pattern) {
   try {
     if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
@@ -1230,7 +1232,7 @@ function renderBattleSetup() {
             <div class="advisory ${pvpHasPeer ? '' : 'warn'}" style="margin:0">
               ${iconSvg(pvpHasPeer ? 'check' : 'spin', 15)}
               <span>${pvpHasPeer
-                ? `TERHUBUNG: <strong>#${ui.pvpPeer.number} ${ui.pvpPeer.name}</strong> (${ui.pvpPeer.elo} ELO · ${ui.pvpPeer.combo})`
+                ? `TERHUBUNG: <strong>#${esc(ui.pvpPeer.number)} ${esc(ui.pvpPeer.name)}</strong> (${ui.pvpPeer.elo} ELO · ${esc(ui.pvpPeer.combo)})`
                 : (lang === 'id' ? 'Menunggu lawan bergabung dengan kode room atau link...' : 'Waiting for opponent to join with room code or link...')}</span>
             </div>
             ${pvpHasPeer ? `
@@ -1249,7 +1251,7 @@ function renderBattleSetup() {
           <button type="button" class="sub-btn" id="btn-copy-code">${iconSvg('share', 15)}<span>${t('copy_code')}</span></button>
           <button type="button" class="sub-btn" id="btn-import-code">${iconSvg('swords', 15)}<span>${t('import_code')}</span></button>
         </div>
-        ${ui.customFriendRival ? `<div class="advisory" style="margin-top:10px">${iconSvg('check', 15)}<span>Friend Rival Active: <strong>#${ui.customFriendRival.number} ${ui.customFriendRival.name}</strong> (${buildAutoName(ui.customFriendRival.build)})</span></div>` : ''}
+        ${ui.customFriendRival ? `<div class="advisory" style="margin-top:10px">${iconSvg('check', 15)}<span>Friend Rival Active: <strong>#${esc(ui.customFriendRival.number)} ${esc(ui.customFriendRival.name)}</strong> (${esc(buildAutoName(ui.customFriendRival.build))})</span></div>` : ''}
       </div>
       <div class="card-list">
         ${RIVALS.map((r) => {
@@ -1534,8 +1536,8 @@ function openRankOvertakenModal(prevRank, curRank, overtakers) {
     <div class="lb-row" style="border-color:rgba(255,74,61,0.45)">
       <div class="lb-rank top">#${ui.leaderboard.findIndex((r) => r.id === o.id) + 1 || prevRank}</div>
       <div style="flex:1;min-width:0">
-        <div style="font-weight:700;font-size:13px">#${o.number || '07'} ${o.name} <span style="font-size:11px;color:var(--soft)">· ${o.city || 'Global'}</span></div>
-        <div style="font-size:11px;color:var(--soft)">${o.best_combo || 'Beyblade X'} · ${o.wins}W–${o.losses}L</div>
+        <div style="font-weight:700;font-size:13px">#${esc(o.number || '07')} ${esc(o.name)} <span style="font-size:11px;color:var(--soft)">· ${esc(o.city || 'Global')}</span></div>
+        <div style="font-size:11px;color:var(--soft)">${esc(o.best_combo || 'Beyblade X')} · ${o.wins}W–${o.losses}L</div>
       </div>
       <div class="lb-elo">${o.elo}<small style="display:block;font-size:10px;color:var(--soft);font-style:normal">ELO</small></div>
     </div>
@@ -1547,7 +1549,7 @@ function openRankOvertakenModal(prevRank, curRank, overtakers) {
     </p>
     <div style="display:flex;flex-direction:column;gap:6px">${namesHtml}</div>
     <div style="display:flex;flex-direction:column;gap:8px;margin-top:4px">
-      ${topTarget ? `<button type="button" class="cta" id="btn-revenge-match"><span>${idLang ? `TANTANG BALIK #${topTarget.number || '07'} ${topTarget.name}` : `REVENGE MATCH VS ${topTarget.name}`}</span>${iconSvg('swords', 20)}</button>` : ''}
+      ${topTarget ? `<button type="button" class="cta" id="btn-revenge-match"><span>${idLang ? `TANTANG BALIK #${esc(topTarget.number || '07')} ${esc(topTarget.name)}` : `REVENGE MATCH VS ${esc(topTarget.name)}`}</span>${iconSvg('swords', 20)}</button>` : ''}
       <button type="button" class="sub-btn" id="btn-overtake-close">${idLang ? 'Tutup' : 'Dismiss'}</button>
     </div>
   `);
@@ -1563,8 +1565,8 @@ function openRankOvertakenModal(prevRank, curRank, overtakers) {
   if (clBtn) clBtn.onclick = () => closeModal();
 }
 
-function startRankedMatchAgainst(row) {
-  const opp = buildRemoteRivalFromRow(row);
+function startRankedMatchAgainst(rivalOrRow) {
+  const opp = rivalOrRow?.build ? rivalOrRow : buildRemoteRivalFromRow(rivalOrRow);
   if (!opp) return;
   const build = getActiveSlotBuild();
   ui.matchContext = {
@@ -1615,25 +1617,7 @@ async function startRankedOnlineMatch() {
     renderBattleSetup();
     return;
   }
-  ui.matchContext = {
-    mode: 'ranked_online',
-    stadiumId: ui.selectedStadium,
-    rival: opp,
-    targetScore: 4,
-    p1Score: 0,
-    p2Score: 0,
-    round: 1,
-    playerBuild: JSON.parse(JSON.stringify(build)),
-    cupId: null,
-    bracket: null,
-    bracketStage: 0,
-    weekly: false,
-    isDeck3v3: false,
-    isLocal2P: false,
-    isOnlineRanked: true,
-    onlineMode: 'ranked_ghost',
-  };
-  launchRound();
+  startRankedMatchAgainst(opp);
 }
 
 function leaveLivePvpRoom() {
@@ -1710,7 +1694,13 @@ async function openLivePvpRoom(roomCode, isHost) {
     onNextRound: (payload) => {
       const ctx = ui.matchContext;
       if (!ctx || !ctx.isLivePvp) return;
+      if (payload.round === 1) {
+        ctx.p1Score = 0;
+        ctx.p2Score = 0;
+        ctx.lastEloResult = null;
+      }
       ctx.round = payload.round;
+      closeModal();
       launchRound();
     },
     onPeerTaunt: (payload) => {
@@ -1829,7 +1819,7 @@ function renderRanks() {
       <span class="type-badge STAMINA" style="color:${eloTier.color};border-color:${eloTier.color}">${creds.elo} ELO</span>
       ${creds.rankPos ? `<span class="type-badge ATTACK">#${creds.rankPos} GLOBAL</span>` : ''}
     </div>
-    <p class="stage-subtitle">#${state.profile.number} ${state.profile.name} · ${state.profile.city} · Online ${creds.wins}W–${creds.losses}L · Career ${state.stats.wins}W–${state.stats.losses}L</p>
+    <p class="stage-subtitle">#${esc(state.profile.number)} ${esc(state.profile.name)} · ${esc(state.profile.city)} · Online ${creds.wins}W–${creds.losses}L · Career ${state.stats.wins}W–${state.stats.losses}L</p>
     <div style="max-width:460px;background:#0f1523e6;border:1px solid var(--line);border-radius:3px;padding:12px 16px">
       <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--soft);margin-bottom:6px">
         <span>${t('season_rank')} · ${tier.name} (${state.seasonPoints} PTS)</span>
@@ -1850,8 +1840,8 @@ function renderRanks() {
               <div class="lb-row ${isMe ? 'me' : ''} ${isFlash ? 'flash-live' : ''}">
                 <div class="lb-rank ${idx < 3 ? 'top' : ''}">#${idx + 1}</div>
                 <div style="flex:1;min-width:0">
-                  <div style="font-weight:700;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">#${row.number} ${row.name} <span style="font-size:11px;color:var(--soft);font-weight:500">· ${row.city}</span></div>
-                  <div style="font-size:11px;color:var(--soft)">${row.best_combo} · ${row.wins}W–${row.losses}L</div>
+                  <div style="font-weight:700;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">#${esc(row.number)} ${esc(row.name)} <span style="font-size:11px;color:var(--soft);font-weight:500">· ${esc(row.city)}</span></div>
+                  <div style="font-size:11px;color:var(--soft)">${esc(row.best_combo)} · ${row.wins}W–${row.losses}L</div>
                 </div>
                 <div class="lb-elo">${row.elo}<small style="display:block;font-size:10px;color:var(--soft);font-style:normal">ELO</small></div>
               </div>`;
@@ -1875,7 +1865,7 @@ function renderRanks() {
     ? state.history.slice(0, 12).map((h) => `
         <div class="part-row" style="min-height:48px;cursor:default">
           <div class="part-main">
-            <div class="part-title">${h.win ? `<span style="color:var(--good)">WIN</span>` : `<span style="color:var(--red)">LOSS</span>`} · vs ${h.rival}</div>
+            <div class="part-title">${h.win ? `<span style="color:var(--good)">WIN</span>` : `<span style="color:var(--red)">LOSS</span>`} · vs ${esc(h.rival)}</div>
             <div class="part-desc">${h.stadium} · ${h.finish} · ${h.duration}s</div>
           </div>
           <div class="part-right"><span class="price-tag">${h.score}</span></div>
@@ -1928,7 +1918,7 @@ function renderRanks() {
               const dispNum = h.number || lbMatch?.number || '07';
               const dispName = h.name || lbMatch?.name || 'ONLINE';
               return `<div class="result-stat" style="display:flex;justify-content:space-between;align-items:center;border-color:rgba(56,189,248,0.35)">
-                <span style="color:var(--cyan)">#${dispNum} ${dispName}</span>
+                <span style="color:var(--cyan)">#${esc(dispNum)} ${esc(dispName)}</span>
                 <strong style="font-size:20px;color:${h.wins >= h.losses && h.wins > 0 ? 'var(--good)' : 'var(--text)'}">${h.wins}–${h.losses}</strong>
               </div>`;
             }).join('')}
@@ -2439,7 +2429,7 @@ function renderBattleHud() {
       <div class="burst-rows">
         <div class="burst-row">
           <div class="burst-row-head">
-            <span><i class="owner-dot" style="background:#ffd21a"></i>#${state.profile.number} ${ctx.isDeck3v3 ? buildAutoName(ctx.playerBuild) : state.profile.name}</span>
+            <span><i class="owner-dot" style="background:#ffd21a"></i>#${esc(state.profile.number)} ${esc(ctx.isDeck3v3 ? buildAutoName(ctx.playerBuild) : state.profile.name)}</span>
             <span id="hud-p1-lock" class="tabular">LOCK 100%</span>
           </div>
           <div class="burst-bar"><i id="hud-p1-bar" style="width:100%"></i></div>
@@ -2447,7 +2437,7 @@ function renderBattleHud() {
         ${ctx.rival ? `
           <div class="burst-row">
             <div class="burst-row-head">
-              <span style="color:var(--soft)"><i class="owner-dot" style="background:${ctx.isLocal2P ? '#38bdf8' : '#ff4a3d'}"></i>#${ctx.rival.number} ${ctx.isDeck3v3 && ctx.activeRivalBuild ? buildAutoName(ctx.activeRivalBuild) : ctx.rival.name}</span>
+              <span style="color:var(--soft)"><i class="owner-dot" style="background:${ctx.isLocal2P ? '#38bdf8' : '#ff4a3d'}"></i>#${esc(ctx.rival.number)} ${esc(ctx.isDeck3v3 && ctx.activeRivalBuild ? buildAutoName(ctx.activeRivalBuild) : ctx.rival.name)}</span>
               <span id="hud-p2-lock" class="tabular">LOCK 100%</span>
             </div>
             <div class="burst-bar"><i id="hud-p2-bar" style="width:100%"></i></div>
@@ -2918,10 +2908,17 @@ function showRoundResultModal() {
     }
   }
 
+  const eloRes = ctx.lastEloResult;
+  const eloBadgeHtml = ctx.isOnlineRanked && matchOver
+    ? (eloRes
+        ? `<span class="status-chip" id="res-elo-badge" style="font-weight:800;color:${eloRes.elo_delta >= 0 ? 'var(--good)' : 'var(--red)'}">${eloRes.elo_delta >= 0 ? '+' : ''}${eloRes.elo_delta} ELO → ${eloRes.elo} (#${eloRes.rank_pos} GLOBAL)</span>`
+        : `<span class="status-chip" id="res-elo-badge" style="font-weight:800;color:var(--cyan)">SYNCING ELO...</span>`)
+    : '';
+
   openModal(headerText, `
     <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px">
       <span class="status-chip ${sim.winner === 1 ? 'fitted' : ''}">${finTitle} ${sim.points > 0 ? `+${sim.points} PTS` : ''}</span>
-      ${ctx.isOnlineRanked && matchOver ? `<span class="status-chip" id="res-elo-badge" style="font-weight:800;color:var(--cyan)">SYNCING ELO...</span>` : ''}
+      ${eloBadgeHtml}
       ${ctx.lastEarnedCredits ? `<span class="price-tag">+${ctx.lastEarnedCredits} CR ${ctx.lastEarnedPoints ? `· +${ctx.lastEarnedPoints} SEASON PTS` : ''}</span>` : ''}
     </div>
     <div class="result-grid${sim.stats.p1SpinStolen > 0 ? ' four' : ''}">
@@ -3014,6 +3011,8 @@ function showRoundResultModal() {
       ctx.p1Score = 0;
       ctx.p2Score = 0;
       ctx.round = 1;
+      ctx.lastEloResult = null;
+      if (ctx.isLivePvp && ctx.isHost) ui.pvpSession?.broadcastNextRound(1);
       launchRound();
     };
   }
@@ -3022,6 +3021,15 @@ function showRoundResultModal() {
 
 function recordReplayVideo() {
   if (ui.recordingMedia || !scene.canvas.captureStream || typeof MediaRecorder === 'undefined') return;
+  const mime = ['video/webm;codecs=vp9', 'video/webm', 'video/mp4']
+    .find((m) => typeof MediaRecorder.isTypeSupported === 'function' && MediaRecorder.isTypeSupported(m)) || '';
+  let recorder;
+  try {
+    const stream = scene.canvas.captureStream(30);
+    recorder = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+  } catch {
+    return;
+  }
   closeModal();
   ui.recordingMedia = true;
   ui.replayMode = true;
@@ -3031,23 +3039,29 @@ function recordReplayVideo() {
   ui.lastEventIdx = 0;
   renderBattleHud();
 
-  const stream = scene.canvas.captureStream(30);
-  const recorder = new MediaRecorder(stream, { mimeType: 'video/webm' });
+  const outType = mime.includes('mp4') ? 'video/mp4' : 'video/webm';
+  const ext = outType === 'video/mp4' ? 'mp4' : 'webm';
   const chunks = [];
   recorder.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
   recorder.onstop = () => {
     ui.recordingMedia = false;
-    const blob = new Blob(chunks, { type: 'video/webm' });
+    const blob = new Blob(chunks, { type: outType });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `shoot-beyblade-${Date.now()}.webm`;
+    a.download = `shoot-beyblade-${Date.now()}.${ext}`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 4000);
     showRoundResultModal();
   };
 
-  recorder.start();
+  try {
+    recorder.start();
+  } catch {
+    ui.recordingMedia = false;
+    showRoundResultModal();
+    return;
+  }
   startPlaybackLoop();
   const ms = Math.min(12000, Math.max(1500, Math.round(ui.simResult.totalReplayDuration * 1000)));
   setTimeout(() => {
@@ -3102,7 +3116,7 @@ function openStarterOnboardingModal() {
       <div style="display:grid;grid-template-columns:1fr 110px;gap:10px">
         <div>
           <div class="section-label"><span>BLADER NAME</span></div>
-          <input class="input-field" id="ob-name" value="${state.profile.name}" maxlength="14" />
+          <input class="input-field" id="ob-name" value="${esc(state.profile.name)}" maxlength="14" />
         </div>
         <div>
           <div class="section-label"><span>NUMBER</span></div>
@@ -3476,7 +3490,7 @@ function openMySetupsModal() {
         ${state.mySetups.length ? state.mySetups.map((s, i) => `
           <div class="advisor-row">
             <div>
-              <strong>${s.label}</strong>
+              <strong>${esc(s.label)}</strong>
               <div style="font-size:12px;color:var(--soft)">${buildAutoName(s.build)} · Tilt ${s.build.launchTilt}°</div>
             </div>
             <div style="display:flex;gap:6px">
@@ -3536,11 +3550,11 @@ function openProfileModal(focusRestore = false) {
     const curCreds = getOnlineCreds();
     openModal('BLADER PROFILE & CLOUD SYNC', `
       <div style="display:grid;grid-template-columns:1fr 90px;gap:10px">
-        <div><div class="section-label"><span>NAME</span></div><input class="input-field" id="pr-name" value="${state.profile.name}" maxlength="14" /></div>
-        <div><div class="section-label"><span>NUMBER</span></div><input class="input-field" id="pr-num" value="${state.profile.number}" maxlength="2" /></div>
+        <div><div class="section-label"><span>NAME</span></div><input class="input-field" id="pr-name" value="${esc(state.profile.name)}" maxlength="14" /></div>
+        <div><div class="section-label"><span>NUMBER</span></div><input class="input-field" id="pr-num" value="${esc(state.profile.number)}" maxlength="2" /></div>
       </div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
-        <div><div class="section-label"><span>CITY</span></div><input class="input-field" id="pr-city" value="${state.profile.city}" maxlength="24" /></div>
+        <div><div class="section-label"><span>CITY</span></div><input class="input-field" id="pr-city" value="${esc(state.profile.city)}" maxlength="24" /></div>
         <div><div class="section-label"><span>PIN CLOUD (4–8)</span></div><input class="input-field" id="pr-pin" type="password" placeholder="${curCreds.hasPin ? '•••• (Tersimpan)' : 'Opsional (4+ digit)'}" maxlength="12" /></div>
       </div>
       ${curCreds.syncCode ? `
