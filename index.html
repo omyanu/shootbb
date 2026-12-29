@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>SHOOT! — Beyblade Real Simulator</title>
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <meta name="theme-color" content="#0a0d16" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="description" content="Simulator rakit dan adu Beyblade 3D berbasis fisika 480 Hz." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,700;1,700;1,800&family=Barlow:wght@500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/src/styles/main.css" />
+</head>
+<body>
+  <div id="app">
+    <main id="shell">
+      <header id="topbar" aria-label="Primary navigation">
+        <div class="brand-group">
+          <button id="brand-btn" class="brand" type="button" aria-label="SHOOT! Home">
+            <span class="brand-mark">SHOOT!</span>
+            <span class="brand-sub">BEYBLADE REAL SIM</span>
+          </button>
+          <nav id="nav" aria-label="Main sections">
+            <button type="button" data-nav="garage" class="on">GARAGE</button>
+            <button type="button" data-nav="battle">BATTLE</button>
+            <button type="button" data-nav="ranks">RANKS</button>
+          </nav>
+        </div>
+        <div class="header-tools">
+          <button id="credits-btn" class="pill-btn credits-pill" type="button" aria-label="Credits">
+            <span class="icon-slot" data-icon="coins"></span>
+            <span id="credits-val" class="tabular">150</span>
+          </button>
+          <button id="profile-btn" class="pill-btn profile-pill" type="button" aria-label="Blader Profile">
+            <span id="profile-num" class="num-tag">#01</span>
+            <span id="profile-name">BLADER</span>
+          </button>
+          <button id="lang-btn" class="pill-btn lang-pill" type="button" aria-label="Toggle Language">ID</button>
+          <button id="settings-btn" class="icon-btn" type="button" aria-label="Settings">
+            <span class="icon-slot" data-icon="settings"></span>
+          </button>
+        </div>
+      </header>
+
+      <section id="stage" aria-label="3D Viewport">
+        <canvas id="view"></canvas>
+        <div id="countdown-overlay" class="countdown hidden" aria-live="assertive"></div>
+        <div id="ripcord-overlay" class="ripcord-overlay hidden" aria-live="polite"></div>
+        <div id="banner-overlay" class="finish-banner hidden" aria-live="assertive"></div>
+
+        <!-- Floating Stage HUD: Top Left -->
+        <div id="heading" class="stage-overlay"></div>
+
+        <!-- Floating Stage HUD: Top Right (Battle Tools) -->
+        <div id="battle-tools" class="stage-overlay hidden"></div>
+
+        <!-- Floating Stage HUD: Bottom Left (Slots / Info) -->
+        <div id="bottom-left" class="stage-overlay"></div>
+
+        <!-- Floating Stage HUD: Bottom Center (Battle Telemetry & Replay) -->
+        <div id="bottom-center" class="stage-overlay hidden"></div>
+
+        <!-- Floating Stage HUD: Bottom Right (Garage View Tools) -->
+        <div id="viewtools" class="stage-overlay"></div>
+      </section>
+
+      <aside id="panel" aria-label="Control panel"></aside>
+    </main>
+
+    <!-- Mobile Bottom Dock -->
+    <nav id="dock" aria-label="Mobile navigation">
+      <button type="button" data-nav="garage" class="on">
+        <span class="icon-slot" data-icon="wrench"></span>
+        <span data-i18n="nav_garage">GARAGE</span>
+      </button>
+      <button type="button" data-nav="battle">
+        <span class="icon-slot" data-icon="swords"></span>
+        <span data-i18n="nav_battle">BATTLE</span>
+      </button>
+      <button type="button" data-nav="ranks">
+        <span class="icon-slot" data-icon="trophy"></span>
+        <span data-i18n="nav_ranks">RANKS</span>
+      </button>
+      <button type="button" data-nav="profile">
+        <span class="icon-slot" data-icon="user"></span>
+        <span data-i18n="nav_profile">PROFIL</span>
+      </button>
+    </nav>
+
+    <!-- Modal Layer -->
+    <div id="modal-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+      <div id="modal-box" class="modal-box"></div>
+    </div>
+
+    <!-- Hover Stat Delta Popover -->
+    <div id="delta-tip" class="delta-tip hidden" role="tooltip"></div>
+  </div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
