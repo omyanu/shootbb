@@ -128,8 +128,15 @@ function creditBarHtml() {
     </footer>`;
 }
 
+function drawerHandleLabel(mode = mobileDrawerState) {
+  const idLang = state.settings.lang === 'id';
+  if (mode === 'open') return idLang ? '▾ PERKECIL' : '▾ MINIMIZE';
+  if (mode === 'min') return idLang ? '▴ BUKA PANEL' : '▴ OPEN PANEL';
+  return idLang ? '▴ PERLUAS' : '▴ EXPAND';
+}
+
 function drawerHandleHtml() {
-  return `<div class="drawer-handle" data-drawer-handle role="button" tabindex="0" aria-label="Swipe panel"><span class="drawer-pill"></span></div>`;
+  return `<div class="drawer-handle" data-drawer-handle role="button" tabindex="0" aria-label="Swipe panel"><span class="drawer-pill"></span><span class="drawer-hint">${drawerHandleLabel()}</span></div>`;
 }
 
 // ============================================================================
@@ -251,6 +258,8 @@ function setMobileDrawer(next) {
   mobileDrawerState = next;
   dom.panel.dataset.drawer = next;
   document.body.dataset.drawer = next;
+  const hint = dom.panel.querySelector('.drawer-hint');
+  if (hint) hint.textContent = drawerHandleLabel(next);
 }
 
 function bindMobileDrawer() {
@@ -398,6 +407,9 @@ function switchScreen(screen) {
     sfx.stopSpinHum();
   }
   if (screen !== 'ranks') detachLeaderboardLive();
+  if (window.innerWidth <= 860) {
+    setMobileDrawer(screen === 'garage' ? 'peek' : 'open');
+  }
   if (screen === 'garage' || screen === 'ranks') {
     scene.enterGarageMode();
     scene.setGarageBey(getDisplayedGarageBuild(), state.profile.number);
@@ -502,29 +514,31 @@ function renderGarage() {
       </button>`;
   }).join('')}</div>`;
 
+  const selectSlot = (idx) => {
+    sfx.playClick();
+    state.activeSlot = idx;
+    ui.previewBuild = null;
+    saveState(state);
+    scene.setGarageBey(getActiveSlotBuild(), state.profile.number);
+    renderGarage();
+  };
+  const unlockSlot = (idx) => {
+    if (state.credits < 400) return;
+    sfx.playClick();
+    state.credits -= 400;
+    state.slots[idx] = createBuildFromKit(idx === 1 ? 'kit_wizard' : 'kit_hells');
+    state.activeSlot = idx;
+    ui.previewBuild = null;
+    saveState(state);
+    scene.setGarageBey(getActiveSlotBuild(), state.profile.number);
+    render();
+  };
+
   dom.bottomLeft.querySelectorAll('[data-slot]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      sfx.playClick();
-      state.activeSlot = Number(btn.dataset.slot);
-      ui.previewBuild = null;
-      saveState(state);
-      scene.setGarageBey(getActiveSlotBuild(), state.profile.number);
-      renderGarage();
-    });
+    btn.addEventListener('click', () => selectSlot(Number(btn.dataset.slot)));
   });
   dom.bottomLeft.querySelectorAll('[data-unlock-slot]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const idx = Number(btn.dataset.unlockSlot);
-      if (state.credits < 400) return;
-      sfx.playClick();
-      state.credits -= 400;
-      state.slots[idx] = createBuildFromKit(idx === 1 ? 'kit_wizard' : 'kit_hells');
-      state.activeSlot = idx;
-      ui.previewBuild = null;
-      saveState(state);
-      scene.setGarageBey(getActiveSlotBuild(), state.profile.number);
-      render();
-    });
+    btn.addEventListener('click', () => unlockSlot(Number(btn.dataset.unlockSlot)));
   });
 
   // 3. Bottom-Right Garage View Tools (Desktop bar / Mobile Speed-Dial FAB)
@@ -656,15 +670,27 @@ function renderGarage() {
       .join('');
   }
 
+  const mobileSlotsHtml = `
+    <div class="mobile-slots" aria-label="Garage Slots">
+      ${state.slots.map((sl, idx) => sl
+        ? `<button type="button" class="m-slot-pill ${idx === state.activeSlot ? 'on' : ''}" data-mslot="${idx}"><strong>S${idx + 1}</strong><span>${byId(BLADES, sl.blade).name.split(' ')[0]}</span></button>`
+        : `<button type="button" class="m-slot-pill locked" data-munlock="${idx}" ${state.credits < 400 ? 'disabled' : ''}>${iconSvg('lock', 12)}<span>S${idx + 1} · 400</span></button>`
+      ).join('')}
+    </div>`;
+
   dom.panel.innerHTML = `
     ${drawerHandleHtml()}
     <div class="panel-head">
       <h2>${t('nav_garage')}</h2>
-      <div class="seg-toggle">
-        <button type="button" data-filter="all" class="${ui.ownedFilter === 'all' ? 'on' : ''}">ALL</button>
-        <button type="button" data-filter="owned" class="${ui.ownedFilter === 'owned' ? 'on' : ''}">${t('owned').toUpperCase()}</button>
+      <div class="panel-head-actions">
+        <div class="seg-toggle">
+          <button type="button" data-filter="all" class="${ui.ownedFilter === 'all' ? 'on' : ''}">ALL</button>
+          <button type="button" data-filter="owned" class="${ui.ownedFilter === 'owned' ? 'on' : ''}">${t('owned').toUpperCase()}</button>
+        </div>
+        <button type="button" class="mobile-quick-cta" id="btn-go-battle-top">${iconSvg('swords', 14)}<span>${lang === 'id' ? 'TANDING' : 'BATTLE'}</span></button>
       </div>
     </div>
+    ${mobileSlotsHtml}
     <div class="cat-tabs">
       ${tabs.map(([id, lbl]) => `<button type="button" data-gtab="${id}" class="${ui.garageTab === id ? 'on' : ''}">${lbl}</button>`).join('')}
     </div>
@@ -683,6 +709,14 @@ function renderGarage() {
     ${creditBarHtml()}
   `;
 
+  dom.panel.querySelectorAll('[data-mslot]').forEach((b) => {
+    b.onclick = () => selectSlot(Number(b.dataset.mslot));
+  });
+  dom.panel.querySelectorAll('[data-munlock]').forEach((b) => {
+    b.onclick = () => unlockSlot(Number(b.dataset.munlock));
+  });
+  const topBattleBtn = document.getElementById('btn-go-battle-top');
+  if (topBattleBtn) topBattleBtn.onclick = () => { sfx.playClick(); switchScreen('battle'); };
   bindGaragePanelEvents();
   bindMobileDrawer();
 }
@@ -950,6 +984,7 @@ function renderGarageTelemetryOnly() {
 
 // Hover stat delta tooltip
 function showDeltaTip(e, field, id) {
+  if (window.matchMedia?.('(hover: none)').matches) return;
   const cur = getActiveSlotBuild();
   if (cur[field] === id) return;
   const curTel = evaluateGarageTelemetry(cur, ui.selectedStadium);
@@ -1011,10 +1046,10 @@ function renderBattleSetup() {
 
   const bTabs = [
     ['practice', t('bt_practice')],
+    ['duel', t('bt_duel')],
     ['deck3v3', t('bt_deck3v3')],
     ['cups', t('bt_cups')],
     ['local2p', t('bt_local2p')],
-    ['duel', t('bt_duel')],
     ['weekly', t('bt_weekly')],
   ];
 
@@ -1311,8 +1346,11 @@ function renderBattleSetup() {
 
   dom.panel.innerHTML = `
     ${drawerHandleHtml()}
-    <div class="panel-head"><h2>${t('nav_battle')}</h2></div>
-    <div class="cat-tabs">
+    <div class="panel-head">
+      <h2>${t('nav_battle')}</h2>
+      <button type="button" class="mobile-quick-cta" id="btn-launch-battle-top" ${ctaDisabled ? 'disabled' : ''}>${iconSvg('bolt', 14)}<span>${lang === 'id' ? 'MULAI' : 'START'}</span></button>
+    </div>
+    <div class="cat-tabs battle-mode-tabs">
       ${bTabs.map(([id, lbl]) => `<button type="button" data-btab="${id}" class="${ui.battleTab === id ? 'on' : ''}">${lbl}</button>`).join('')}
     </div>
     <div class="panel-scroll">${bodyHtml}</div>
@@ -1324,6 +1362,9 @@ function renderBattleSetup() {
     </div>
     ${creditBarHtml()}
   `;
+
+  const topLaunchBtn = document.getElementById('btn-launch-battle-top');
+  if (topLaunchBtn) topLaunchBtn.onclick = () => document.getElementById('btn-launch-battle')?.click();
 
   dom.panel.querySelectorAll('[data-btab]').forEach((b) => {
     b.onclick = () => {
@@ -2937,7 +2978,10 @@ function showRoundResultModal() {
         ? `<button type="button" class="cta" id="res-next"><span>${t('next_round')}</span>${iconSvg('chevronRight', 24)}</button>`
         : canAdvanceBracket
           ? `<button type="button" class="cta" id="res-bracket-next"><span>${t('next_bracket')} (${nextStageLabel})</span>${iconSvg('chevronRight', 24)}</button>`
-          : `<button type="button" class="cta" id="res-rematch"><span>${t('rematch')}</span>${iconSvg('reset', 22)}</button>`}
+          : (ctx.isOnlineRanked && !ctx.isLivePvp)
+            ? `<button type="button" class="cta" id="res-next-ranked"><span>${state.settings.lang === 'id' ? 'CARI LAWAN RANKED BARU' : 'FIND NEXT RANKED OPPONENT'}</span>${iconSvg('swords', 22)}</button>
+               <button type="button" class="sub-btn" id="res-rematch" style="height:40px">${iconSvg('reset', 16)}<span>${t('rematch')}</span></button>`
+            : `<button type="button" class="cta" id="res-rematch"><span>${t('rematch')}</span>${iconSvg('reset', 22)}</button>`}
       <button type="button" class="sub-btn" id="res-garage" style="height:44px">${t('back_garage')}</button>
     </div>
   `, false);
@@ -2999,6 +3043,15 @@ function showRoundResultModal() {
       ctx.p2Score = 0;
       ctx.round = 1;
       launchRound();
+    };
+  }
+  const nextRankedBtn = document.getElementById('res-next-ranked');
+  if (nextRankedBtn) {
+    nextRankedBtn.onclick = async () => {
+      sfx.playClick();
+      nextRankedBtn.disabled = true;
+      closeModal();
+      await startRankedOnlineMatch();
     };
   }
   const remBtn = document.getElementById('res-rematch');
@@ -3105,6 +3158,11 @@ function openModal(title, bodyHtml, closable = true) {
 
 function closeModal() {
   dom.modalBackdrop.classList.add('hidden');
+  if (!state.onboarded && !ui.battling) {
+    setTimeout(() => {
+      if (!state.onboarded && dom.modalBackdrop.classList.contains('hidden')) openStarterOnboardingModal();
+    }, 60);
+  }
 }
 
 function openStarterOnboardingModal() {
@@ -3120,7 +3178,7 @@ function openStarterOnboardingModal() {
         </div>
         <div>
           <div class="section-label"><span>NUMBER</span></div>
-          <input class="input-field" id="ob-num" value="${state.profile.number}" maxlength="2" />
+          <input class="input-field" id="ob-num" value="${esc(state.profile.number)}" maxlength="2" />
         </div>
       </div>
       <div class="kit-grid">
