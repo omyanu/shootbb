@@ -474,9 +474,28 @@ export class SceneManager {
     this._clearBattleBeys();
     this.clearTrails();
 
+    const st = byId(STADIUMS, stadiumId);
+    const placeReady = (mesh, build, side) => {
+      if (!rivalBuild) {
+        mesh.position.set(0, stadiumHeight(0, st) * WORLD_SCALE + 0.12, 0);
+        return;
+      }
+      const posFrac = build?.launchPos === 'inner' ? 0.34 : build?.launchPos === 'outer' ? 0.66 : 0.48;
+      const r = st.bowlRadius * posFrac;
+      const ang = side === -1
+        ? (Number.isFinite(build?.launchAngle) ? build.launchAngle : Math.PI * 0.85)
+        : -Math.PI * 0.15;
+      mesh.position.set(
+        Math.cos(ang) * r * WORLD_SCALE,
+        stadiumHeight(r, st) * WORLD_SCALE + 0.12,
+        Math.sin(ang) * r * WORLD_SCALE
+      );
+    };
+
     this.p1Mesh = buildBeybladeMesh(playerBuild, playerNum);
     this.p1Arrow = this._createOwnerArrow(0xffd21a);
     this.p1Mesh.add(this.p1Arrow);
+    placeReady(this.p1Mesh, playerBuild, -1);
     this.scene.add(this.p1Mesh);
     this.trails[0].mat.color.set(this.p1Mesh.userData.auraColor || '#ffd21a').multiplyScalar(1.6);
 
@@ -484,6 +503,12 @@ export class SceneManager {
       this.p2Mesh = buildBeybladeMesh(rivalBuild, rivalNum || '07');
       this.p2Arrow = this._createOwnerArrow(p2ArrowColor);
       this.p2Mesh.add(this.p2Arrow);
+      placeReady(this.p2Mesh, rivalBuild, +1);
+      // Guard against overlap if player aimed directly onto rival's spawn zone
+      if (this.p1Mesh.position.distanceTo(this.p2Mesh.position) < 0.9) {
+        const r = st.bowlRadius * 0.48;
+        this.p2Mesh.position.set(-this.p1Mesh.position.x, stadiumHeight(r, st) * WORLD_SCALE + 0.12, -this.p1Mesh.position.z);
+      }
       this.scene.add(this.p2Mesh);
       this.trails[1].mat.color.set(this.p2Mesh.userData.auraColor || '#38bdf8').multiplyScalar(1.6);
     }

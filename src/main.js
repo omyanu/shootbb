@@ -1685,7 +1685,7 @@ function renderRanks() {
       </div>
       <div class="panel-section">
         <div class="section-label"><span>${t('finish_breakdown')}</span></div>
-        <div class="result-grid" style="grid-template-columns:repeat(4,1fr)">
+        <div class="result-grid four">
           <div class="result-stat"><span>XTREME</span><strong style="color:var(--red)">${state.stats.xtreme}</strong></div>
           <div class="result-stat"><span>BURST</span><strong style="color:var(--yellow)">${state.stats.burst}</strong></div>
           <div class="result-stat"><span>OVER</span><strong style="color:var(--cyan)">${state.stats.over}</strong></div>
@@ -2239,6 +2239,8 @@ function renderBattleHud() {
   `;
   dom.battleTools.querySelectorAll('[data-bcam]').forEach((b) => {
     b.onclick = () => {
+      state.settings.defaultCam = b.dataset.bcam;
+      saveState(state);
       scene.setBattleCamera(b.dataset.bcam);
       renderBattleHud();
     };
@@ -2248,6 +2250,8 @@ function renderBattleHud() {
     camCycle.onclick = () => {
       const idx = cams.findIndex(([id]) => id === scene.battleCamMode);
       const next = cams[(idx + 1) % cams.length][0];
+      state.settings.defaultCam = next;
+      saveState(state);
       scene.setBattleCamera(next);
       renderBattleHud();
     };
@@ -2682,7 +2686,7 @@ function showRoundResultModal() {
       ${ctx.isOnlineRanked && matchOver ? `<span class="status-chip" id="res-elo-badge" style="font-weight:800;color:var(--cyan)">SYNCING ELO...</span>` : ''}
       ${ctx.lastEarnedCredits ? `<span class="price-tag">+${ctx.lastEarnedCredits} CR ${ctx.lastEarnedPoints ? `· +${ctx.lastEarnedPoints} RANK PTS` : ''}</span>` : ''}
     </div>
-    <div class="result-grid" style="${sim.stats.p1SpinStolen > 0 ? 'grid-template-columns:repeat(4,1fr)' : ''}">
+    <div class="result-grid${sim.stats.p1SpinStolen > 0 ? ' four' : ''}">
       <div class="result-stat"><span>DURATION</span><strong>${sim.duration}s</strong></div>
       <div class="result-stat"><span>PEAK HIT</span><strong>${sim.stats.p1PeakHit} m/s</strong></div>
       <div class="result-stat"><span>X-DASHES</span><strong>${sim.stats.p1XDashes}</strong></div>

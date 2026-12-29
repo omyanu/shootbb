@@ -1562,15 +1562,21 @@ h1.hero-title.long {
 
 .result-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
+}
+
+.result-grid.four {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
 .result-stat {
   background: var(--tile);
   border: 1px solid var(--line);
   border-radius: 3px;
-  padding: 10px 12px;
+  padding: 10px 10px;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .result-stat span {
@@ -1579,15 +1585,26 @@ h1.hero-title.long {
   font-weight: 700;
   text-transform: uppercase;
   color: var(--soft);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .result-stat strong {
+  display: block;
   font-family: var(--head);
   font-style: italic;
   font-weight: 800;
-  font-size: 28px;
-  line-height: 1.05;
+  font-size: clamp(20px, 5.2vw, 26px);
+  line-height: 1.08;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+@media (max-width: 560px) {
+  .result-grid.four {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .advisor-box {
